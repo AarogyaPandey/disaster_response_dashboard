@@ -2,45 +2,42 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import maplibregl, { type GeoJSONSource, type Map as MapInstance } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Check, CloudSun, Compass, Crosshair, Layers3, Minus, Mountain, Navigation2, Plus, Ruler, RotateCcw, X } from 'lucide-react';
-import { buildNepalWeatherFeatures, weatherLegend, type NepalWeather, type WeatherTab, type WeatherVariable, type WeatherView } from '../lib/nepal-weather';
+import { weatherLegend, type WeatherVariable, type WeatherView } from '../lib/nepal-weather';
 import { useWorkspace, type SavedLayer } from '../context/WorkspaceContext';
 import type { AdminRegion } from '../lib/admin';
 import { formatMeasure, lineLengthMeters, niceScale, polygonAreaSqMeters,
   segmentLengthMeters, type LngLatPair } from '../lib/geometry';
 
-export type Basemap = 'osm' | 'topographic' | 'positron' | 'liberty' | 'bright';
+export type Basemap = 'osm' | 'topographic' | 'positron' | 'liberty' | 'bright' | 'satellite';
 export type WeatherOverlay = {
-  data: NepalWeather;
-  mode: WeatherTab;
-  variable: WeatherVariable;
+  points: GeoJSON.FeatureCollection;
+  grid: GeoJSON.FeatureCollection;
   view: WeatherView;
-  index: number;
-  pointIds?: string[] | null;
+  variable: WeatherVariable;
 };
-
-const OSM_STYLE: maplibregl.StyleSpecification = {
-  version: 8,
-  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-  sources: { osm: { type: 'raster', tileSize: 256, maxzoom: 19,
-    tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>' } },
-  layers: [{ id: 'osm-raster', type: 'raster', source: 'osm' }]
+export type NationalBoundaries = {
+  provinces: GeoJSON.FeatureCollection;
+  national: GeoJSON.FeatureCollection;
 };
-const TOPO_STYLE: maplibregl.StyleSpecification = {
-  version: 8,
-  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-  sources: { topo: { type: 'raster', tileSize: 256, maxzoom: 16,
-    tiles: ['https://tile.openmaps.fr/opentopomap/{z}/{x}/{y}.png'],
-    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, SRTM · © <a href="https://opentopomap.org/">OpenTopoMap</a> (CC BY-SA)' } },
-  layers: [{ id: 'topo-raster', type: 'raster', source: 'topo' }]
-};
-const BASEMAPS: Record<Basemap, string | maplibregl.StyleSpecification> = {
-  osm: OSM_STYLE, topographic: TOPO_STYLE,
-  positron: 'https://tiles.openfreemap.org/styles/positron',
-  liberty: 'https://tiles.openfreemap.org/styles/liberty',
-  bright: 'https://tiles.openfreemap.org/styles/bright'
+type RasterConfig = { url: string; attribution: string; maxzoom: number };
+const OSM_CREDIT = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
+const ESRI_CREDIT = 'Tiles © <a href="https://www.esri.com/">Esri</a> and its data providers';
+const RASTERS: Record<Basemap, RasterConfig> = {
+  osm: { url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution:OSM_CREDIT, maxzoom:19 },
+  topographic: { url:'https://tile.openmaps.fr/opentopomap/{z}/{x}/{y}.png',
+    attribution:OSM_CREDIT + ' · © OpenTopoMap (CC BY-SA)', maxzoom:16 },
+  positron: { url:'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    attribution:ESRI_CREDIT, maxzoom:19 },
+  liberty: { url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution:ESRI_CREDIT, maxzoom:19 },
+  bright: { url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution:ESRI_CREDIT, maxzoom:19 },
+  satellite: { url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution:ESRI_CREDIT, maxzoom:19 },
 };
 const NIGHT_STYLE = 'https://tiles.openfreemap.org/styles/fiord';
+const BASE_SOURCE = (id: string) => `fs-base-source-${id}`;
+const BASE_LAYER = (id: string) => `fs-base-layer-${id}`;
 const NEPAL: [[number, number], [number, number]] = [[79.95, 26.25], [88.46, 30.65]];
 const SUFFIXES = ['fill', 'outline', 'lines', 'points'];
 const sourceId = (id: string) => `fs-layer-${id}`;
@@ -111,6 +108,7 @@ type Props = {
   basemap?: Basemap;
   layers?: SavedLayer[];
   weatherOverlay?: WeatherOverlay | null;
+  nationalBoundaries?: NationalBoundaries | null;
   adminRegion?: AdminRegion | null;
   onOpenBasemaps?: () => void;
   onOpenWeather?: () => void;
@@ -119,7 +117,7 @@ type Props = {
 
 export default function MapView({
   height = 440, fullBleed = false, basemap = 'osm', layers = [], weatherOverlay = null,
-  adminRegion = null,
+  adminRegion = null, nationalBoundaries = null,
   onOpenBasemaps, onOpenWeather, onMeasureStart
 }: Props) {
   const { theme } = useWorkspace();
@@ -127,13 +125,17 @@ export default function MapView({
   const map = useRef<MapInstance | null>(null);
   const weatherRef = useRef<WeatherOverlay | null>(weatherOverlay);
   const regionRef = useRef<AdminRegion | null>(adminRegion);
+  const nationalRef = useRef<NationalBoundaries | null>(nationalBoundaries);
+  const baseRef = useRef({ theme, basemap });
+  const baseSyncRef = useRef<() => void>(() => {});
+  const nationalSyncRef = useRef<() => void>(() => {});
+  const nativeStyleLayers = useRef<Array<{ id: string; originalVisibility: string }>>([]);
   const readyRef = useRef(false);
   const regionSync = useRef<() => void>(() => {});
   const lastRegionKey = useRef<string | null>(null);
   const weatherSync = useRef<() => void>(() => {});
   const activeLayers = useRef(layers);
   const darkRef = useRef(theme === 'dark');
-  const styleKey = useRef('light:osm');
   const syncedIds = useRef<string[]>([]);
   const syncRef = useRef<() => void>(() => {});
   const measureRef = useRef<MeasureSnapshot>({ mode: null, points: [], hover: null, drawing: false });
@@ -155,7 +157,63 @@ export default function MapView({
   activeLayers.current = layers;
   weatherRef.current = weatherOverlay;
   regionRef.current = adminRegion;
+  nationalRef.current = nationalBoundaries;
+  baseRef.current = { theme, basemap };
   darkRef.current = theme === 'dark';
+
+  /** A fixed MapLibre style keeps weather, uploads and boundaries mounted. */
+  const syncBase = () => {
+    const instance = map.current;
+    if (!instance || !readyRef.current) return;
+    if (!nativeStyleLayers.current.length) {
+      nativeStyleLayers.current = instance.getStyle().layers
+        .filter(layer => !layer.id.startsWith('fs-'))
+        .map(layer => ({ id: layer.id, originalVisibility: layer.layout?.visibility ?? 'visible' }));
+    }
+    for (const [id, config] of Object.entries(RASTERS)) {
+      if (!instance.getSource(BASE_SOURCE(id))) {
+        instance.addSource(BASE_SOURCE(id), { type:'raster', tileSize:256,
+          tiles:[config.url], maxzoom: config.maxzoom, attribution:config.attribution });
+      }
+      if (!instance.getLayer(BASE_LAYER(id))) {
+        instance.addLayer({ id:BASE_LAYER(id), type:'raster', source:BASE_SOURCE(id),
+          layout:{visibility:'none'} });
+      }
+    }
+    const current = baseRef.current;
+    const night = current.theme === 'dark' && current.basemap !== 'satellite';
+    for (const entry of nativeStyleLayers.current) {
+      if (instance.getLayer(entry.id)) {
+        instance.setLayoutProperty(entry.id,'visibility',night ? entry.originalVisibility : 'none');
+      }
+    }
+    for (const id of Object.keys(RASTERS)) {
+      instance.setLayoutProperty(BASE_LAYER(id),'visibility',
+        !night && id === current.basemap ? 'visible' : 'none');
+    }
+  };
+  baseSyncRef.current = syncBase;
+
+  const syncNational = () => {
+    const instance = map.current;
+    const data = nationalRef.current;
+    if (!instance || !readyRef.current || !data) return;
+    const provinces = instance.getSource('fs-provinces') as GeoJSONSource | undefined;
+    const outline = instance.getSource('fs-nepal-outline') as GeoJSONSource | undefined;
+    if (provinces) provinces.setData(data.provinces);
+    else instance.addSource('fs-provinces',{type:'geojson',data:data.provinces});
+    if (outline) outline.setData(data.national);
+    else instance.addSource('fs-nepal-outline',{type:'geojson',data:data.national});
+    if (!instance.getLayer('fs-province-lines')) {
+      instance.addLayer({id:'fs-province-lines',type:'line',source:'fs-provinces',
+        paint:{'line-color':'#667383','line-width':.9,'line-opacity':.55}});
+    }
+    if (!instance.getLayer('fs-national-line')) {
+      instance.addLayer({id:'fs-national-line',type:'line',source:'fs-nepal-outline',
+        paint:{'line-color':'#4a5d73','line-width':1.9,'line-opacity':.78}});
+    }
+  };
+  nationalSyncRef.current = syncNational;
 
   const sync = () => {
     const instance = map.current;
@@ -163,7 +221,18 @@ export default function MapView({
     const selected = activeLayers.current.filter(item => item.visible);
     const nextIds = selected.map(item => item.id);
     for (const id of syncedIds.current) if (!nextIds.includes(id)) removeLayer(instance, id);
-    for (const layer of selected) addLayer(instance, layer, darkRef.current);
+    for (const layer of selected) {
+      addLayer(instance, layer, darkRef.current);
+      const color = darkRef.current ? '#f0b777' : '#426ac0';
+      const fill = layerId(layer.id,'fill');
+      if (instance.getLayer(fill)) instance.setPaintProperty(fill,'fill-color',color);
+      for (const suffix of ['outline','lines']) {
+        const id = layerId(layer.id,suffix);
+        if (instance.getLayer(id)) instance.setPaintProperty(id,'line-color',color);
+      }
+      const point = layerId(layer.id,'points');
+      if (instance.getLayer(point)) instance.setPaintProperty(point,'circle-color',color);
+    }
     syncedIds.current = nextIds;
   };
   syncRef.current = sync;
@@ -180,12 +249,7 @@ export default function MapView({
       });
       return;
     }
-    const features = buildNepalWeatherFeatures(overlay.data, overlay.mode, overlay.variable, overlay.index);
-    if (overlay.pointIds != null) {
-      const allowed = new Set(overlay.pointIds);
-      features.points.features = features.points.features.filter(feature =>
-        allowed.has(String(feature.properties?.id ?? '')));
-    }
+    const features = { points: overlay.points, grid: overlay.grid };
     const ps = instance.getSource('fs-npl-point-source') as GeoJSONSource | undefined;
     const gs = instance.getSource('fs-npl-grid-source') as GeoJSONSource | undefined;
     if (ps) ps.setData(features.points);
@@ -292,10 +356,9 @@ export default function MapView({
     const instance = new maplibregl.Map({
       container: mount.current, center: [84.30, 28.55], zoom: 6.5,
       pitch: 0, maxPitch: 60, renderWorldCopies: false,
-      attributionControl: false, style: theme === 'dark' ? NIGHT_STYLE : BASEMAPS[basemap]
+      attributionControl: false, style: NIGHT_STYLE
     });
     map.current = instance;
-    styleKey.current = theme === 'dark' ? 'dark:fiord' : `light:${basemap}`;
     instance.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
 
     function updatePosition() {
@@ -326,6 +389,8 @@ export default function MapView({
     instance.on('style.load', () => {
       readyRef.current = true;
       syncedIds.current = [];
+      baseSyncRef.current();
+      nationalSyncRef.current();
       weatherSync.current();
       syncRef.current();
       regionSync.current();
@@ -383,7 +448,7 @@ export default function MapView({
           const root = document.createElement('div');
           root.className = 'fs-popup-content';
           const title = document.createElement('strong');
-          title.textContent = 'Open-Meteo sample';
+          title.textContent = weatherFeature.properties?.estimate ? 'Interpolated estimate' : 'Open-Meteo sample';
           const detail = document.createElement('span');
           detail.textContent = String(props.label ?? '—') + ' · ' + String(props.time ?? '');
           root.append(title, detail);
@@ -448,15 +513,13 @@ export default function MapView({
   }, [layers]);
 
   useEffect(() => {
-    const instance = map.current;
-    if (!instance) return;
-    const key = theme === 'dark' ? 'dark:fiord' : `light:${basemap}`;
-    if (key === styleKey.current) return;
-    styleKey.current = key;
-    readyRef.current = false;
-    setMapWarning('');
-    instance.setStyle(theme === 'dark' ? NIGHT_STYLE : BASEMAPS[basemap]);
+    baseSyncRef.current();
+    syncRef.current(); // update user-layer colors without removing its data
   }, [theme, basemap]);
+
+  useEffect(() => {
+    nationalSyncRef.current();
+  }, [nationalBoundaries]);
 
   useEffect(() => {
     const instance = map.current;
@@ -506,7 +569,7 @@ export default function MapView({
 
   return <div className={`map-shell fs-map-canvas-shell ${fullBleed ? 'map-shell--full' : ''}`}
     style={fullBleed ? undefined : { height } as CSSProperties}>
-    <div ref={mount} className="map-canvas" aria-label="Interactive Bhotekoshi area map"/>
+    <div ref={mount} className="map-canvas" aria-label="Interactive Nepal weather and geographic map"/>
     <div className="fs-map-toolbar" role="group" aria-label="Map tools">
       {onOpenBasemaps && <button type="button" aria-label="Select basemap" title="Base layers"
         onClick={() => { closeMeasure(); onOpenBasemaps(); }}><Layers3 size={20}/></button>}

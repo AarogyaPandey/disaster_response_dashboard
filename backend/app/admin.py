@@ -130,8 +130,8 @@ def _boundary_geometry(level: AdminLevel, area_id: int):
     return shape
 
 
-@router.get("/region")
-def region(level: AdminLevel, id: int = Query(ge=1)):
+@lru_cache(maxsize=128)
+def _region_payload(level: AdminLevel, id: int):
     shape = _boundary_geometry(level, id)
     # Cacheable, small display output: original shape remains the analysis mask.
     tolerance = {"province": 0.002, "district": 0.0009,
@@ -171,4 +171,34 @@ def region(level: AdminLevel, id: int = Query(ge=1)):
         ]},
         "grid": {"type": "FeatureCollection", "features": features},
         "point_ids": point_ids,
+    }
+
+
+@router.get("/region")
+def region(level: AdminLevel, id: int = Query(ge=1)):
+    """Cache region clipping by stable admin ID, independent of UI selection."""
+    return _region_payload(level, id)
+
+
+@router.get("/province-boundaries")
+@lru_cache(maxsize=1)
+def province_boundaries():
+    """Faint national + province reference geometry sourced from committed shapefiles."""
+    frame = _frame("province")
+    provinces = []
+    for row in frame.itertuples(index=False):
+        geometry = row.geometry.simplify(.009, preserve_topology=True)
+        provinces.append({
+            "type": "Feature", "properties": {
+                "id": _whole_id(row.ProvinceId), "name": str(row.Name)
+            }, "geometry": mapping(geometry)
+        })
+    national = nepal_shape().simplify(.007, preserve_topology=True)
+    return {
+        "source": "data/files/Province/Final_Province_with_bbox.shp",
+        "crs": "EPSG:4326",
+        "provinces": {"type": "FeatureCollection", "features": provinces},
+        "national": {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": {"name": "Nepal"}, "geometry": mapping(national)}
+        ]}
     }

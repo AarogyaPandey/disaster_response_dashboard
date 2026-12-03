@@ -18,16 +18,16 @@ const MAX_SHOWN = 80;
 export default function AdminFilters({ hierarchy, selection, onSelect, busy, error, onExpandMobile }: Props) {
   const [open, setOpen] = useState<AdminLevel | null>(null);
   const [search, setSearch] = useState('');
-  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onOutside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(null);
+      if (!root.current?.contains(event.target as Node)) { setOpen(null); setExpanded(false); }
     };
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(null);
+      if (event.key === 'Escape') { setOpen(null); setExpanded(false); }
     };
     document.addEventListener('pointerdown', onOutside);
     window.addEventListener('keydown', onEscape);
@@ -95,16 +95,19 @@ export default function AdminFilters({ hierarchy, selection, onSelect, busy, err
   }
   const activeCount = LEVELS.filter(level => selection[level] != null).length;
 
-  return <div ref={root} className={`fs-admin-bar ${mobileExpanded ? 'fs-admin-bar--expanded' : ''}`} role="group" aria-label="Geographic filters">
-    <button type="button" className="fs-admin-mobile-toggle" aria-expanded={mobileExpanded}
+  return <div ref={root} className={`fs-admin-bar fs-admin-compact ${expanded ? 'fs-admin-bar--expanded' : ''}`}
+    role="group" aria-label="Geographic filter">
+    <button type="button" className="fs-geo-filter-toggle" aria-expanded={expanded}
       onClick={() => {
-        if (!mobileExpanded) onExpandMobile?.();
-        setMobileExpanded(value => !value);
+        if (!expanded) onExpandMobile?.();
+        setExpanded(value => !value);
         setOpen(null);
-      }}><MapPinned size={16}/> Geography <ChevronDown size={14}/></button>
-    <div className="fs-admin-heading"><MapPinned size={17}/>
-      <span>Geographic filters</span>
-    </div>
+      }}>
+      <MapPinned size={17}/><span>Geographic filter</span>
+      {activeCount > 0 && <small>{activeCount}</small>}
+      <ChevronDown size={15}/>
+    </button>
+    {expanded && <div className="fs-geo-filter-fields">
     {LEVELS.map(level => {
       const candidates = items?.[level] ?? [];
       const match = search.trim().toLowerCase();
@@ -150,6 +153,7 @@ export default function AdminFilters({ hierarchy, selection, onSelect, busy, err
         for (const level of LEVELS) if (selection[level] != null) onSelect(level, null);
         setOpen(null);
       }}><RotateCcw size={16}/></button>}
+    </div>}
     {busy && <span className="fs-admin-loading" role="status">Loading area…</span>}
     {error && <span className="fs-admin-error" role="status" title={error}><X size={14}/></span>}
   </div>;

@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ChevronLeft, ChevronRight, CloudSun, Database, Droplets,
   Layers3, Pause, Play, RefreshCw, X } from 'lucide-react';
-import MapView, { type Basemap, type WeatherOverlay } from '../components/MapView';
+import MapView, { type Basemap, type WeatherOverlay, type NationalBoundaries } from '../components/MapView';
 import { useWorkspace } from '../context/WorkspaceContext';
-import { buildNepalWeatherFeatures, fetchNepalWeather, siteValue, type NepalWeather,
+import { fetchNepalWeather, fetchWeatherFrame, type NepalWeather, type WeatherFrame,
   type WeatherVariable, type WeatherView, type WeatherTab } from '../lib/nepal-weather';
 import { isoUtcLabel } from '../lib/weather';
 import AdminFilters from '../components/AdminFilters';
@@ -16,7 +16,8 @@ const BASEMAPS: { id: Basemap; label: string; description: string }[] = [
   { id: 'topographic', label: 'Topographic', description: 'Terrain contours' },
   { id: 'positron', label: 'Light canvas', description: 'Muted gray' },
   { id: 'liberty', label: 'Streets', description: 'Detailed roads' },
-  { id: 'bright', label: 'Bright', description: 'High contrast' }
+  { id: 'bright', label: 'Bright', description: 'High contrast' },
+  { id: 'satellite', label: 'Satellite', description: 'Esri World Imagery' }
 ];
 
 export default function Explore() {
@@ -28,6 +29,10 @@ export default function Explore() {
   const [view, setView] = useState<WeatherView>('point');
   const [variable, setVariable] = useState<WeatherVariable>('temperature');
   const [national, setNational] = useState<NepalWeather | null>(null);
+  const [boundaries, setBoundaries] = useState<NationalBoundaries | null>(null);
+  const [weatherFrame, setWeatherFrame] = useState<{key: string; value: WeatherFrame} | null>(null);
+  const [frameError, setFrameError] = useState('');
+  const [frameBusy, setFrameBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [weatherError, setWeatherError] = useState('');
   const [visibilityError, setVisibilityError] = useState('');
@@ -54,6 +59,18 @@ export default function Explore() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [reload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/admin/province-boundaries', {signal:controller.signal})
+      .then(response => {
+        if (!response.ok) throw new Error('Boundary service unavailable');
+        return response.json() as Promise<NationalBoundaries>;
+      })
+      .then(data => { if(!controller.signal.aborted) setBoundaries(data); })
+      .catch(() => { /* Standalone map remains usable if boundary service fails */ });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -108,34 +125,46 @@ export default function Explore() {
     return () => window.removeEventListener('keydown', escape);
   }, []);
 
-  const overlay: WeatherOverlay | null = useMemo(() =>
-    national && tab !== 'archive'
-      ? { data: region ? { ...national, display_grid: region.grid } : national,
-          mode: tab, variable, view, index, pointIds: region?.point_ids ?? null }
-      : null, [national, tab, variable, view, index, region]);
+  const frameMode: WeatherTab = tab === 'forecast' ? 'forecast' : 'monitor';
+  const frameKey = [frameMode, variable, frameMode === 'forecast' ? index : 0,
+    selected?.level ?? 'nepal', selected?.id ?? 'all'].join(':');
 
-  const values = useMemo(() => {
-    if (!national || !overlay || tab === 'archive') return [];
-    if (region && view === 'grid') {
-      return buildNepalWeatherFeatures(overlay.data, tab, variable, index)
-        .grid.features.map(feature => feature.properties?.value)
-        .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  useEffect(() => {
+    if (!national || tab === 'archive') {
+      setFrameBusy(false);
+      return;
     }
-    const allowed = region ? new Set(region.point_ids) : null;
-    return national.samples.filter(site => !allowed || allowed.has(site.id))
-      .map(site => siteValue(site, tab, variable, index))
-      .filter((value): value is number => value !== null);
-  }, [national, overlay, tab, variable, index, view, region]);
+    const controller = new AbortController();
+    setFrameError('');
+    setFrameBusy(true);
+    fetchWeatherFrame(frameMode, variable, index, selected, controller.signal)
+      .then(value => {
+        if (!controller.signal.aborted) setWeatherFrame({ key: frameKey, value });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFrameError('Weather layer unavailable. Retry to reload.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setFrameBusy(false);
+      });
+    return () => controller.abort();
+  }, [national, tab, frameMode, variable, index, selected?.level, selected?.id, frameKey]);
 
-  const range = values.length ? {
-    min: Math.min(...values),
-    max: Math.max(...values)
-  } : null;
+  const frame = weatherFrame?.key === frameKey && tab !== 'archive'
+    ? weatherFrame.value : null;
+  const overlay: WeatherOverlay | null = frame
+    ? { points: frame.points, grid: frame.grid, variable, view }
+    : null;
+  const activeRange = frame
+    ? (view === 'grid' ? frame.grid_range : frame.point_range)
+    : null;
+  const range = activeRange?.minimum == null || activeRange.maximum == null ? null
+    : { min: activeRange.minimum, max: activeRange.maximum };
   const unit = variable === 'temperature' ? '°F' : 'mm';
 
-  return <section className="fs-map-page fs-map-page--v5 fs-map-page--national fs-map-page--v7" aria-label="Nepal weather and archive map">
+  return <section className="fs-map-page fs-map-page--v5 fs-map-page--national fs-map-page--v7 fs-map-page--v8" aria-label="Nepal weather and archive map">
     <MapView fullBleed basemap={basemap} layers={layers} weatherOverlay={overlay}
-      adminRegion={region}
+      nationalBoundaries={boundaries} adminRegion={region}
       onOpenBasemaps={() => setBasemapOpen(value => !value)}
       onOpenWeather={() => { setTab('monitor'); setPanelOpen(true); setBasemapOpen(false); }}
       onMeasureStart={() => setBasemapOpen(false)} />
@@ -178,6 +207,8 @@ export default function Explore() {
             </select>
           </div>
           {loading && <div className="fs-compact-loading">Loading Nepal weather…</div>}
+          {frameBusy && !loading && <div className="fs-national-frame-loading">Updating weather map…</div>}
+          {frameError && <p role="status" className="fs-panel-message">{frameError}</p>}
           {weatherError && <div role="status" className="fs-panel-message">
             {weatherError}
             <button className="fs-retry" type="button" onClick={() => setReload(n => n + 1)}>
@@ -188,8 +219,8 @@ export default function Explore() {
             <div className="fs-national-summary-header">
               <CloudSun size={19}/>
               <strong>{region ? 'Selected area weather' : 'Nepal weather'}</strong>
-              <span>{region && view === 'grid' ? `${region.grid.features.length} cells` :
-                `${region ? region.point_ids.length : national.samples.length} samples`}</span>
+              <span>{frame ? (view === 'grid' ? `${frame.cell_count} cells` :
+                `${frame.sample_count} points`) : '—'}</span>
             </div>
             <div className="fs-national-values">
               <div><span>Minimum</span><strong>{range ? range.min.toFixed(variable === 'temperature' ? 0 : 1) : '—'}<small>{unit}</small></strong></div>
@@ -218,10 +249,8 @@ export default function Explore() {
             </div>
           </div>}
           <div className="fs-national-data-note">
-            {region && view === 'point' && region.point_ids.length === 0
-              ? 'No weather sample lies inside this area · Use Grid view'
-              : view === 'grid' ? 'Interpolated grid · not a native model raster'
-                : 'Click a weather point for sampled values'}
+            {view === 'grid' ? 'Python-interpolated weather grid · not a native model raster' :
+              'Point values are model samples or labelled estimates'}
           </div>
         </>}
         {tab === 'archive' && <>

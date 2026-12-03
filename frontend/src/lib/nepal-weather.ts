@@ -141,3 +141,38 @@ export function buildNepalWeatherFeatures(data: NepalWeather, mode: WeatherTab, 
 
   return { points, grid };
 }
+
+export type WeatherFrame = {
+  provider: string;
+  time: string;
+  mode: WeatherTab;
+  variable: WeatherVariable;
+  points: GeoJSON.FeatureCollection;
+  grid: GeoJSON.FeatureCollection;
+  point_range: { minimum: number | null; maximum: number | null };
+  grid_range: { minimum: number | null; maximum: number | null };
+  sample_count: number;
+  cell_count: number;
+  processing: string;
+};
+export function fetchWeatherFrame(
+  mode: WeatherTab,
+  variable: WeatherVariable,
+  index: number,
+  region: { level: string; id: number } | null,
+  signal?: AbortSignal
+): Promise<WeatherFrame> {
+  const query = new URLSearchParams({
+    mode, variable, hour: String(mode === 'forecast' ? index : 0)
+  });
+  if (region) {
+    query.set('level', region.level);
+    query.set('id', String(region.id));
+  }
+  // Fetch API is used for cancellation during rapid slider/filter changes.
+  return fetch(`/api/weather/frame?${query.toString()}`, {signal})
+    .then(async response => {
+      if (!response.ok) throw new Error(`Weather map request failed (${response.status})`);
+      return response.json() as Promise<WeatherFrame>;
+    });
+}
