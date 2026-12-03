@@ -99,7 +99,7 @@ export default function AdminFilters({ hierarchy, selection, onSelect, busy, err
     role="group" aria-label="Geographic filter">
     <button type="button" className="fs-geo-filter-toggle" aria-expanded={expanded}
       onClick={() => {
-        if (!expanded) onExpandMobile?.();
+        if (!expanded && window.innerWidth <= 760) onExpandMobile?.();
         setExpanded(value => !value);
         setOpen(null);
       }}>
