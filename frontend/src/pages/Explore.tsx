@@ -4,7 +4,7 @@ import { Check, ChevronLeft, ChevronRight, CloudSun, Database, Droplets,
   Layers3, Pause, Play, RefreshCw, X } from 'lucide-react';
 import MapView, { type Basemap, type WeatherOverlay } from '../components/MapView';
 import { useWorkspace } from '../context/WorkspaceContext';
-import { fetchNepalWeather, siteValue, type NepalWeather,
+import { buildNepalWeatherFeatures, fetchNepalWeather, siteValue, type NepalWeather,
   type WeatherVariable, type WeatherView, type WeatherTab } from '../lib/nepal-weather';
 import { isoUtcLabel } from '../lib/weather';
 import AdminFilters from '../components/AdminFilters';
@@ -72,7 +72,6 @@ export default function Explore() {
     const controller = new AbortController();
     setAdminLoading(true);
     setAdminError('');
-    setRegion(null);
     const query = new URLSearchParams({ level: selected.level, id: String(selected.id) });
     fetch(`/api/admin/region?${query.toString()}`, { signal: controller.signal })
       .then(async response => {
@@ -116,10 +115,17 @@ export default function Explore() {
       : null, [national, tab, variable, view, index, region]);
 
   const values = useMemo(() => {
-    if (!national || tab === 'archive') return [];
-    return national.samples.map(site => siteValue(site, tab, variable, index))
+    if (!national || !overlay || tab === 'archive') return [];
+    if (region && view === 'grid') {
+      return buildNepalWeatherFeatures(overlay.data, tab, variable, index)
+        .grid.features.map(feature => feature.properties?.value)
+        .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+    }
+    const allowed = region ? new Set(region.point_ids) : null;
+    return national.samples.filter(site => !allowed || allowed.has(site.id))
+      .map(site => siteValue(site, tab, variable, index))
       .filter((value): value is number => value !== null);
-  }, [national, tab, variable, index]);
+  }, [national, overlay, tab, variable, index, view, region]);
 
   const range = values.length ? {
     min: Math.min(...values),
@@ -181,8 +187,9 @@ export default function Explore() {
           {national && <div className="fs-national-summary">
             <div className="fs-national-summary-header">
               <CloudSun size={19}/>
-              <strong>Nepal weather</strong>
-              <span>{national.samples.length} samples</span>
+              <strong>{region ? 'Selected area weather' : 'Nepal weather'}</strong>
+              <span>{region && view === 'grid' ? `${region.grid.features.length} cells` :
+                `${region ? region.point_ids.length : national.samples.length} samples`}</span>
             </div>
             <div className="fs-national-values">
               <div><span>Minimum</span><strong>{range ? range.min.toFixed(variable === 'temperature' ? 0 : 1) : '—'}<small>{unit}</small></strong></div>

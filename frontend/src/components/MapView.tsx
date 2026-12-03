@@ -139,6 +139,8 @@ export default function MapView({
   const measureRef = useRef<MeasureSnapshot>({ mode: null, points: [], hover: null, drawing: false });
   const drawnRef = useRef<() => void>(() => {});
   const lastShown = useRef<string[]>([]);
+  const initialFitDone = useRef(false);
+  const pendingLayerBounds = useRef<maplibregl.LngLatBounds | null>(null);
   const [tilted, setTilted] = useState(false);
   const [bearing, setBearing] = useState(0);
   const [mapWarning, setMapWarning] = useState('');
@@ -307,16 +309,7 @@ export default function MapView({
       setStatus(previous => ({ ...previous, zoom: instance.getZoom(), mpp,
         latitude: center.lat, longitude: center.lng }));
     }
-    instance.on('load', () => {
-      const width = instance.getCanvas().clientWidth;
-      instance.fitBounds(NEPAL, {
-        padding: { top: 65, bottom: 85,
-          left: Math.min(345, Math.round(width * 0.22)),
-          right: Math.min(85, Math.round(width * 0.09)) },
-        duration: 0
-      });
-      updatePosition();
-    });
+    instance.on('load', updatePosition);
     instance.on('moveend', updatePosition);
     instance.on('rotate', () => setBearing(instance.getBearing()));
     instance.on('mousemove', event => {
@@ -337,6 +330,31 @@ export default function MapView({
       syncRef.current();
       regionSync.current();
       drawnRef.current();
+      if (!initialFitDone.current) {
+        initialFitDone.current = true;
+        const width = instance.getCanvas().clientWidth;
+        const region = regionRef.current;
+        if (region) {
+          const [xmin, ymin, xmax, ymax] = region.bbox;
+          instance.fitBounds([[xmin, ymin], [xmax, ymax]], {
+            padding: { top: 110, bottom: 100,
+              left: Math.min(340, Math.round(width * .22)), right: 90 },
+            maxZoom: 13.8, duration: 0
+          });
+        } else if (pendingLayerBounds.current && !pendingLayerBounds.current.isEmpty()) {
+          instance.fitBounds(pendingLayerBounds.current, {
+            padding: 85, maxZoom: 14, duration: 0
+          });
+        } else {
+          instance.fitBounds(NEPAL, {
+            padding: { top: 65, bottom: 85,
+              left: Math.min(345, Math.round(width * .22)),
+              right: Math.min(85, Math.round(width * .09)) },
+            duration: 0
+          });
+        }
+        pendingLayerBounds.current = null;
+      }
     });
     instance.on('idle', () => {
       if (!readyRef.current) return;
@@ -423,7 +441,10 @@ export default function MapView({
     for (const layer of newItems) for (const feature of layer.geojson.features) {
       if (feature.geometry && 'coordinates' in feature.geometry) scan(feature.geometry.coordinates);
     }
-    if (!bounds.isEmpty()) instance.fitBounds(bounds, { padding: 85, maxZoom: 14, duration: 450 });
+    if (!bounds.isEmpty()) {
+      if (!initialFitDone.current) pendingLayerBounds.current = bounds;
+      else instance.fitBounds(bounds, { padding: 85, maxZoom: 14, duration: 450 });
+    }
   }, [layers]);
 
   useEffect(() => {
