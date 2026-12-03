@@ -9,9 +9,12 @@ import Data from './pages/Data';
 import Methods from './pages/Methods';
 import './styles.css';
 import './studio.css';
+import './map-polish.css';
+import { WorkspaceProvider } from './context/WorkspaceContext';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
+    <WorkspaceProvider>
     <BrowserRouter>
       <Routes>
         <Route element={<Shell />}>
@@ -24,5 +27,6 @@ createRoot(document.getElementById('root')!).render(
         </Route>
       </Routes>
     </BrowserRouter>
+    </WorkspaceProvider>
   </React.StrictMode>
 );

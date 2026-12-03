@@ -1,209 +1,206 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import maplibregl, { type GeoJSONSource, type Map as MapInstance } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Compass, Crosshair, Minus, Mountain, Plus } from 'lucide-react';
+import { CloudSun, Compass, Crosshair, Layers3, Minus, Mountain, Plus } from 'lucide-react';
+import { useWorkspace, type SavedLayer } from '../context/WorkspaceContext';
 
-export type Basemap = 'positron' | 'liberty' | 'osm';
-
-const OPENFREE_POSITRON = 'https://tiles.openfreemap.org/styles/positron';
-const OPENFREE_LIBERTY = 'https://tiles.openfreemap.org/styles/liberty';
+export type Basemap = 'osm' | 'positron' | 'liberty';
 const OSM_STYLE: maplibregl.StyleSpecification = {
   version: 8,
-  sources: {
-    osm: {
-      type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-      tileSize: 256,
-      maxzoom: 19,
-      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a>'
-    }
-  },
-  layers: [{ id: 'osm', type: 'raster', source: 'osm' }]
+  sources: { osm: { type: 'raster', tileSize: 256, maxzoom: 19,
+    tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>' } },
+  layers: [{ id: 'osm-raster', type: 'raster', source: 'osm' }]
 };
-const STYLES: Record<Basemap, string | maplibregl.StyleSpecification> = {
-  positron: OPENFREE_POSITRON,
-  liberty: OPENFREE_LIBERTY,
-  osm: OSM_STYLE
+const STYLE_URLS: Record<Basemap, string | maplibregl.StyleSpecification> = {
+  osm: OSM_STYLE,
+  positron: 'https://tiles.openfreemap.org/styles/positron',
+  liberty: 'https://tiles.openfreemap.org/styles/liberty'
 };
-const CORRIDOR: [[number, number], [number, number]] =
-  [[84.98, 27.68], [85.74, 28.42]];
+const DARK_STYLE = 'https://tiles.openfreemap.org/styles/dark';
+const CORRIDOR: [[number, number], [number, number]] = [[84.98, 27.68], [85.74, 28.42]];
+const IDS = ['fill', 'outline', 'lines', 'points'];
+function srcId(id: string) { return 'local-' + id; }
+function layerId(id: string, suffix: string) { return srcId(id) + '-' + suffix; }
+
+function addOverlay(map: MapInstance, layer: SavedLayer) {
+  const source = srcId(layer.id);
+  const existing = map.getSource(source) as GeoJSONSource | undefined;
+  if (existing) { existing.setData(layer.geojson); return; }
+  map.addSource(source, { type: 'geojson', data: layer.geojson });
+  map.addLayer({ id: layerId(layer.id, 'fill'), source, type: 'fill',
+    filter: ['==', ['geometry-type'], 'Polygon'],
+    paint: { 'fill-color': '#4b74c5', 'fill-opacity': 0.20 } });
+  map.addLayer({ id: layerId(layer.id, 'outline'), source, type: 'line',
+    filter: ['==', ['geometry-type'], 'Polygon'],
+    paint: { 'line-color': '#4169b9', 'line-width': 2.4 } });
+  map.addLayer({ id: layerId(layer.id, 'lines'), source, type: 'line',
+    filter: ['==', ['geometry-type'], 'LineString'],
+    paint: { 'line-color': '#4169b9', 'line-width': 3 } });
+  map.addLayer({ id: layerId(layer.id, 'points'), source, type: 'circle',
+    filter: ['==', ['geometry-type'], 'Point'],
+    paint: { 'circle-radius': 5.5, 'circle-color': '#4169b9',
+      'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
+}
+function removeOverlay(map: MapInstance, id: string) {
+  IDS.forEach(suffix => {
+    const item = layerId(id, suffix);
+    if (map.getLayer(item)) map.removeLayer(item);
+  });
+  if (map.getSource(srcId(id))) map.removeSource(srcId(id));
+}
 
 type Props = {
   height?: number;
   fullBleed?: boolean;
   basemap?: Basemap;
-  layerGeojson?: GeoJSON.FeatureCollection | null;
-  selectedLayerName?: string;
-  onBasemapFallback?: () => void;
+  layers?: SavedLayer[];
+  onOpenBasemaps?: () => void;
+  onOpenWeather?: () => void;
 };
-
 export default function MapView({
-  height = 440,
-  fullBleed = false,
-  basemap = 'positron',
-  layerGeojson = null,
-  selectedLayerName,
-  onBasemapFallback
+  height = 440, fullBleed = false, basemap = 'osm', layers = [],
+  onOpenBasemaps, onOpenWeather
 }: Props) {
-  const element = useRef<HTMLDivElement>(null);
+  const { theme } = useWorkspace();
+  const mountRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapInstance | null>(null);
-  const layerRef = useRef(layerGeojson);
-  const overlayApplyRef = useRef<(() => void) | null>(null);
-  const basemapRef = useRef<Basemap>(basemap);
-  const fallbackRef = useRef(onBasemapFallback);
+  const layersRef = useRef(layers);
+  const styleKeyRef = useRef('');
+  const loadedIdsRef = useRef<string[]>([]);
+  const syncRef = useRef<(() => void) | null>(null);
   const [tilted, setTilted] = useState(false);
-  const [tileWarning, setTileWarning] = useState(false);
+  const [warning, setWarning] = useState(false);
+  const [position, setPosition] = useState({ lat: 28.06, lng: 85.33, zoom: 9 });
+  const lastStatusRef = useRef(0);
 
-  useEffect(() => { fallbackRef.current = onBasemapFallback; }, [onBasemapFallback]);
+  const sync = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    const desired = layersRef.current.filter(layer => layer.visible);
+    const ids = desired.map(layer => layer.id);
+    for (const id of loadedIdsRef.current) {
+      if (!ids.includes(id)) removeOverlay(map, id);
+    }
+    for (const layer of desired) addOverlay(map, layer);
+    loadedIdsRef.current = ids;
+  }, []);
+
+  useEffect(() => { syncRef.current = sync; }, [sync]);
 
   useEffect(() => {
-    if (!element.current) return;
-
+    if (!mountRef.current) return;
     const map = new maplibregl.Map({
-      container: element.current,
-      style: STYLES[basemapRef.current],
-      center: [85.33, 28.06],
-      zoom: 9,
-      maxPitch: 60,
-      pitch: 0,
-      attributionControl: false,
-      renderWorldCopies: false
+      container: mountRef.current, style: OSM_STYLE,
+      center: [85.33, 28.06], zoom: 9, pitch: 0,
+      maxPitch: 60, attributionControl: false, renderWorldCopies: false
     });
     mapRef.current = map;
-    map.addControl(new maplibregl.ScaleControl({ maxWidth: 112, unit: 'metric' }), 'bottom-left');
+    styleKeyRef.current = 'light:osm';
+    map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 105 }), 'bottom-left');
     map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
-
-    const syncOverlay = () => {
-      if (!map.isStyleLoaded()) return;
-      const existing = map.getSource('import-preview') as GeoJSONSource | undefined;
-      if (!layerRef.current) {
-        ['import-point', 'import-line', 'import-outline', 'import-fill'].forEach(id => {
-          if (map.getLayer(id)) map.removeLayer(id);
-        });
-        if (existing) map.removeSource('import-preview');
-        return;
-      }
-      if (existing) {
-        existing.setData(layerRef.current);
-        return;
-      }
-      map.addSource('import-preview', { type: 'geojson', data: layerRef.current });
-      map.addLayer({
-        id: 'import-fill', type: 'fill', source: 'import-preview',
-        filter: ['==', ['geometry-type'], 'Polygon'],
-        paint: { 'fill-color': '#476bbc', 'fill-opacity': 0.17 }
-      });
-      map.addLayer({
-        id: 'import-outline', type: 'line', source: 'import-preview',
-        filter: ['==', ['geometry-type'], 'Polygon'],
-        paint: { 'line-color': '#305cb4', 'line-width': 2 }
-      });
-      map.addLayer({
-        id: 'import-line', type: 'line', source: 'import-preview',
-        filter: ['==', ['geometry-type'], 'LineString'],
-        paint: { 'line-color': '#345eb9', 'line-width': 3 }
-      });
-      map.addLayer({
-        id: 'import-point', type: 'circle', source: 'import-preview',
-        filter: ['==', ['geometry-type'], 'Point'],
-        paint: {
-          'circle-radius': 6, 'circle-color': '#3c64b4',
-          'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2
-        }
-      });
-    };
-    overlayApplyRef.current = syncOverlay;
-    map.on('style.load', syncOverlay);
-
-    map.on('error', event => {
-      const message = String(event.error?.message ?? '');
-      const failsStyle = /403|401|404|style|failed to fetch/i.test(message);
-      if (failsStyle && basemapRef.current !== 'osm' && !map.isStyleLoaded()) {
-        basemapRef.current = 'osm';
-        map.setStyle(OSM_STYLE);
-        fallbackRef.current?.();
-      } else if (/tile|fetch|403|404/i.test(message)) {
-        setTileWarning(true);
-      }
+    function updateStatus() {
+      const center = map.getCenter();
+      setPosition({ lat: center.lat, lng: center.lng, zoom: map.getZoom() });
+    }
+    map.on('moveend', updateStatus);
+    map.on('mousemove', event => {
+      const time = performance.now();
+      if (time - lastStatusRef.current < 90) return;
+      lastStatusRef.current = time;
+      setPosition(value => ({ ...value, lat: event.lngLat.lat, lng: event.lngLat.lng }));
     });
-
+    map.on('mouseout', updateStatus);
+    map.on('style.load', () => {
+      loadedIdsRef.current = [];
+      syncRef.current?.();
+    });
+    map.on('error', event => {
+      const message = String(event.error?.message || '');
+      if (/failed|403|404|401|cors/i.test(message) && !map.isStyleLoaded()) {
+        if (styleKeyRef.current !== 'light:osm') {
+          styleKeyRef.current = 'light:osm';
+          map.setStyle(OSM_STYLE);
+        } else setWarning(true);
+      } else if (/tile|fetch|403|404/i.test(message)) setWarning(true);
+    });
     map.on('click', event => {
-      const visible = ['import-point', 'import-line', 'import-fill'].filter(id => map.getLayer(id));
-      if (!visible.length) return;
-      const feature = map.queryRenderedFeatures(event.point, { layers: visible })[0];
-      if (!feature) return;
+      const visible = layersRef.current.filter(layer => layer.visible);
+      const selectable = visible.flatMap(layer =>
+        ['points', 'lines', 'fill'].map(suffix => layerId(layer.id, suffix)))
+        .filter(id => !!map.getLayer(id));
+      if (!selectable.length) return;
+      const selected = map.queryRenderedFeatures(event.point, { layers: selectable })[0];
+      if (!selected) return;
       const root = document.createElement('div');
       root.className = 'fs-popup-content';
-      const title = document.createElement('strong');
-      title.textContent = 'Imported feature';
+      const heading = document.createElement('strong');
+      heading.textContent = 'Layer feature';
       const detail = document.createElement('span');
-      detail.textContent = String(feature.properties?.name ?? feature.properties?.id ?? feature.id ?? 'Feature').slice(0, 150);
-      root.append(title, detail);
+      detail.textContent = String(selected.properties?.name ?? selected.properties?.id ?? selected.id ?? 'Selected feature').slice(0, 160);
+      root.append(heading, detail);
       new maplibregl.Popup({ maxWidth: '240px', closeOnClick: true })
         .setLngLat(event.lngLat).setDOMContent(root).addTo(map);
     });
-
-    const observer = new ResizeObserver(() => map.resize());
-    observer.observe(element.current);
+    const resize = new ResizeObserver(() => map.resize());
+    resize.observe(mountRef.current);
     return () => {
-      observer.disconnect();
-      overlayApplyRef.current = null;
+      resize.disconnect();
+      syncRef.current = null;
       map.remove();
       mapRef.current = null;
     };
   }, []);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (map && basemapRef.current !== basemap) {
-      basemapRef.current = basemap;
-      setTileWarning(false);
-      map.setStyle(STYLES[basemap]);
-    }
-  }, [basemap]);
+    layersRef.current = layers;
+    sync();
+  }, [layers, sync]);
 
   useEffect(() => {
-    layerRef.current = layerGeojson;
-    overlayApplyRef.current?.();
     const map = mapRef.current;
-    if (!map || !layerGeojson) return;
-    const bounds = new maplibregl.LngLatBounds();
-    const includeCoords = (coords: unknown): void => {
-      if (!Array.isArray(coords)) return;
-      if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
-        const [lon, lat] = coords;
-        if (Number.isFinite(lon) && Number.isFinite(lat) &&
-          lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90) {
-          bounds.extend([lon, lat]);
-        }
-      } else coords.forEach(includeCoords);
-    };
-    layerGeojson.features.forEach(feature => {
-      if (feature.geometry && 'coordinates' in feature.geometry) includeCoords(feature.geometry.coordinates);
-    });
-    if (!bounds.isEmpty()) {
-      map.fitBounds(bounds, { padding: 75, maxZoom: 14, duration: 500 });
-    }
-  }, [layerGeojson]);
+    if (!map) return;
+    const key = theme + ':' + (theme === 'dark' ? 'night' : basemap);
+    if (styleKeyRef.current === key) return;
+    styleKeyRef.current = key;
+    setWarning(false);
+    map.setStyle(theme === 'dark' ? DARK_STYLE : STYLE_URLS[basemap]);
+  }, [basemap, theme]);
 
-  function perspective() {
-    const value = !tilted;
-    setTilted(value);
-    mapRef.current?.easeTo({ pitch: value ? 48 : 0, bearing: value ? -14 : 0, duration: 480 });
-  }
+  const resetExtent = () => mapRef.current?.fitBounds(CORRIDOR, { padding: 48, duration: 450 });
+  const toggleTilt = () => {
+    setTilted(previous => {
+      const next = !previous;
+      mapRef.current?.easeTo({ pitch: next ? 48 : 0, bearing: next ? -13 : 0, duration: 450 });
+      return next;
+    });
+  };
 
   return <div className={`map-shell fs-map-canvas-shell ${fullBleed ? 'map-shell--full' : ''}`}
     style={fullBleed ? undefined : { height }}>
-    <div className="map-canvas" ref={element} aria-label="Interactive map of the Nepal study corridor" />
-    <div className="fs-map-toolbar" role="group" aria-label="Map navigation controls">
-      <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => mapRef.current?.zoomIn()}><Plus size={19}/></button>
-      <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => mapRef.current?.zoomOut()}><Minus size={19}/></button>
+    <div ref={mountRef} className="map-canvas" aria-label="Interactive map of Nepal" />
+    <div className="fs-map-toolbar" role="group" aria-label="Map tools">
+      {onOpenBasemaps && <button type="button" title="Basemaps" aria-label="Open basemap selection"
+        onClick={onOpenBasemaps}><Layers3 size={19}/></button>}
+      {onOpenWeather && <button type="button" title="Weather" aria-label="Open weather information"
+        onClick={onOpenWeather}><CloudSun size={19}/></button>}
+      {(onOpenBasemaps || onOpenWeather) && <span className="fs-tool-divider" />}
+      <button type="button" title="Zoom to study area" aria-label="Zoom to full study extent"
+        onClick={resetExtent}><Crosshair size={19}/></button>
+      <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()}><Plus size={19}/></button>
+      <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()}><Minus size={19}/></button>
       <span className="fs-tool-divider" />
-      <button type="button" aria-label="Reset map to study corridor" title="Study corridor" onClick={() => mapRef.current?.fitBounds(CORRIDOR, { padding: 55, duration: 550 })}><Crosshair size={18}/></button>
-      <button type="button" aria-label="Reset north" title="Reset north" onClick={() => mapRef.current?.easeTo({ bearing: 0, duration: 400 })}><Compass size={18}/></button>
-      <button type="button" aria-pressed={tilted} aria-label={tilted ? 'Return to overhead view' : 'Tilt map perspective'} title="Perspective tilt (not 3D terrain)" onClick={perspective}><Mountain size={18}/></button>
+      <button type="button" title="Reset north" aria-label="Reset north" onClick={() => mapRef.current?.resetNorth()}><Compass size={19}/></button>
+      <button type="button" title="Perspective tilt" aria-label="Toggle perspective tilt" aria-pressed={tilted}
+        onClick={toggleTilt}><Mountain size={19}/></button>
     </div>
-    {!fullBleed && <span className="fs-map-preview-badge">{selectedLayerName ? `Preview: ${selectedLayerName}` : 'Basemap only'}</span>}
-    {tileWarning && <span className="fs-map-tile-warning" role="status">Some map tiles could not load.</span>}
+    <div className="fs-map-status" role="status">
+      <span>Lat <strong>{position.lat.toFixed(5)}°</strong></span>
+      <i />
+      <span>Lon <strong>{position.lng.toFixed(5)}°</strong></span>
+      <i />
+      <span>Zoom <strong>{position.zoom.toFixed(1)}</strong></span>
+    </div>
+    {warning && <div role="status" className="fs-map-tile-warning">Some map tiles are unavailable.</div>}
   </div>;
 }
