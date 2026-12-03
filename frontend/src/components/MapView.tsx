@@ -168,7 +168,7 @@ export default function MapView({
 
   const syncWeather = () => {
     const instance = map.current;
-    if (!instance || !instance.isStyleLoaded()) return;
+    if (!instance || !readyRef.current) return;
     const overlay = weatherRef.current;
     const ids = ['fs-npl-point-circles', 'fs-npl-point-labels', 'fs-npl-grid-fill'];
     if (!overlay) {
@@ -267,7 +267,7 @@ export default function MapView({
 
   const draw = () => {
     const instance = map.current;
-    if (!instance || !instance.isStyleLoaded()) return;
+    if (!instance || !readyRef.current) return;
     const data = makeMeasurementFeatures(measureRef.current);
     const source = instance.getSource('fs-measure') as GeoJSONSource | undefined;
     if (source) { source.setData(data); return; }

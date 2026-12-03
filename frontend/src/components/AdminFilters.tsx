@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, MapPinned, RotateCcw, Search, X } from 'lucide-react';
 import {
-  ARRAY_KEYS, EMPTY_ADMIN_SELECTION, LEVELS, LEVEL_LABELS,
+  ARRAY_KEYS, LEVELS, LEVEL_LABELS,
   type AdminHierarchy, type AdminItem, type AdminLevel, type AdminSelection
 } from '../lib/admin';
 
