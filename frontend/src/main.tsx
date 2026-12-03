@@ -1,2 +1,28 @@
-import React from 'react';import{createRoot}from'react-dom/client';import{BrowserRouter,Routes,Route}from'react-router-dom';import Shell from './components/Shell';import Overview from './pages/Overview';import Explore from './pages/Explore';import Analytics from './pages/Analytics';import Data from './pages/Data';import Methods from './pages/Methods';import './styles.css';
-createRoot(document.getElementById('root')!).render(<React.StrictMode><BrowserRouter><Routes><Route element={<Shell/>}><Route index element={<Overview/>}/><Route path="explore" element={<Explore/>}/><Route path="analytics" element={<Analytics/>}/><Route path="data" element={<Data/>}/><Route path="methods" element={<Methods/>}/></Route></Routes></BrowserRouter></React.StrictMode>);
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import Shell from './components/Shell';
+import Overview from './pages/Overview';
+import Explore from './pages/Explore';
+import Analytics from './pages/Analytics';
+import Data from './pages/Data';
+import Methods from './pages/Methods';
+import './styles.css';
+import './workspace.css';
+
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <BrowserRouter>
+      <Routes>
+        <Route element={<Shell />}>
+          <Route index element={<Explore />} />
+          <Route path="explore" element={<Explore />} />
+          <Route path="overview" element={<Overview />} />
+          <Route path="analytics" element={<Analytics />} />
+          <Route path="data" element={<Data />} />
+          <Route path="methods" element={<Methods />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  </React.StrictMode>
+);
