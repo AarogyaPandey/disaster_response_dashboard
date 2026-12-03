@@ -31,7 +31,7 @@ export default function Shell() {
         <span className="fs-brand-copy"><strong>FloodScope</strong><small>NEPAL</small></span>
       </NavLink>
 
-      <nav className={`fs-nav ${mobileOpen ? 'fs-nav--open' : ''}`} aria-label="Primary">
+      <nav id="mobile-nav" className={`fs-nav ${mobileOpen ? 'fs-nav--open' : ''}`} aria-label="Primary">
         {links.map(({ to, label, icon: Icon, end }) =>
           <NavLink key={to} to={to} end={end}
             className={({ isActive }) =>
