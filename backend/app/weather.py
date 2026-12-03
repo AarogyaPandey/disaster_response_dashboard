@@ -118,7 +118,7 @@ async def forecast(
     data = await _request({
         "latitude": base["latitude"], "longitude": base["longitude"],
         "hourly": "temperature_2m,precipitation,precipitation_probability,weather_code",
-        "forecast_days": days, "timezone": "UTC",
+        "forecast_hours": days * 24, "timezone": "UTC",
     })
     hourly = data.get("hourly")
     keys = ("time", "temperature_2m", "precipitation", "precipitation_probability", "weather_code")

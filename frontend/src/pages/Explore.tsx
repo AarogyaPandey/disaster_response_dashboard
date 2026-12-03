@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BarChart3, Check, ChevronLeft, ChevronRight, CloudSun, Database,
+import { Check, ChevronLeft, ChevronRight, CloudSun, Database,
   Droplets, Layers3, MapPin, Pause, Play, RefreshCw, Wind, X } from 'lucide-react';
 import MapView, { type Basemap, type WeatherPoint } from '../components/MapView';
 import { useWorkspace } from '../context/WorkspaceContext';
-import { fmt, getJSON, type Reach } from '../lib/api';
 import { WEATHER_POINTS, getForecastWeather, getMonitorWeather, toFahrenheit,
   isoUtcLabel, weatherLabel, type ForecastWeather, type MonitorWeather } from '../lib/weather';
 
@@ -33,14 +32,7 @@ export default function Explore() {
   const [monitorError, setMonitorError] = useState('');
   const [forecastError, setForecastError] = useState('');
   const [layerError, setLayerError] = useState('');
-  const [reaches, setReaches] = useState<Reach[]>([]);
-  const [reachId, setReachId] = useState('');
 
-  const reach = useMemo(() => reaches.find(item => item.reach_id === reachId), [reaches, reachId]);
-
-  useEffect(() => {
-    getJSON<{ reaches: Reach[] }>('/reaches').then(result => setReaches(result.reaches)).catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (tab !== 'monitor') return;
@@ -111,7 +103,8 @@ export default function Explore() {
   return <section className="fs-map-page fs-map-page--v5" aria-label="FloodScope map explorer">
     <MapView fullBleed layers={layers} basemap={basemap} weatherPoint={weatherPoint}
       onOpenBasemaps={() => setBasemapOpen(value => !value)}
-      onOpenWeather={() => { setTab('monitor'); setPanelOpen(true); setBasemapOpen(false); }} />
+      onOpenWeather={() => { setTab('monitor'); setPanelOpen(true); setBasemapOpen(false); }}
+      onMeasureStart={() => setBasemapOpen(false)} />
 
     {panelOpen ? <aside className="fs-layer-panel fs-layer-panel--v5" aria-label="Monitoring and map layers">
       <div className="fs-panel-header fs-panel-header--v5">

@@ -96,11 +96,12 @@ type Props = {
   weatherPoint?: WeatherPoint | null;
   onOpenBasemaps?: () => void;
   onOpenWeather?: () => void;
+  onMeasureStart?: () => void;
 };
 
 export default function MapView({
   height = 440, fullBleed = false, basemap = 'osm', layers = [], weatherPoint = null,
-  onOpenBasemaps, onOpenWeather
+  onOpenBasemaps, onOpenWeather, onMeasureStart
 }: Props) {
   const { theme } = useWorkspace();
   const mount = useRef<HTMLDivElement>(null);
@@ -324,7 +325,7 @@ export default function MapView({
         onClick={() => { closeMeasure(); onOpenWeather(); }}><CloudSun size={19}/></button>}
       <button type="button" title="Measure" aria-label="Measure distance or area"
         aria-pressed={measureMode !== null}
-        onClick={() => measureMode ? closeMeasure() : start('distance')}><Ruler size={19}/></button>
+        onClick={() => { if (measureMode) closeMeasure(); else { onMeasureStart?.(); start('distance'); } }}><Ruler size={19}/></button>
       <span className="fs-tool-divider"/>
       <button type="button" title="Zoom to study extent" aria-label="Zoom to study extent"
         onClick={() => map.current?.fitBounds(CORRIDOR, { padding: 55, duration: 500 })}><Crosshair size={19}/></button>

@@ -25,7 +25,9 @@ def test_monitor_schema_and_utc(monkeypatch):
 
 
 def test_forecast_hourly_arrays_and_time(monkeypatch):
-    async def example(_params):
+    requested = {}
+    async def example(params):
+        requested.update(params)
         return {"hourly": {
             "time": ["2026-12-03T10:00", "2026-12-03T11:00"],
             "temperature_2m": [4.5, 5.5],
@@ -41,6 +43,7 @@ def test_forecast_hourly_arrays_and_time(monkeypatch):
     assert samples[0]["time"] == "2026-12-03T10:00:00Z"
     assert samples[1]["precipitation_probability_pct"] == 75
     assert samples[1]["precipitation_mm"] == 2.1
+    assert requested["forecast_hours"] == 72
 
 
 def test_forecast_invalid_location_and_days():

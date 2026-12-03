@@ -256,3 +256,22 @@ html[data-theme="dark"] .fs-measure-panel { background:#1d2c43;border-color:#445
 @media(prefers-reduced-motion: reduce) {
   .fs-weather-map-pin { animation:none; }
 }
+
+/* Additional small-screen safeguards for the combined scale + coordinate instrument. */
+@media (max-width: 540px) {
+  .fs-map-page--v5 .fs-map-status {
+    box-sizing: border-box;
+    width: min(362px, calc(100% - 20px));
+    max-width: calc(100% - 20px);
+    min-width: 0;
+    white-space: normal;
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 4px;
+    padding: 7px 8px;
+  }
+  .fs-map-page--v5 .fs-status-scale {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
