@@ -1,18 +1,24 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import maplibregl, { type GeoJSONSource, type Map as MapInstance } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Check, CloudSun, Compass, Crosshair, Layers3, Minus, Mountain, Plus, Ruler, RotateCcw, X } from 'lucide-react';
+import { Check, CloudSun, Compass, Crosshair, Layers3, Minus, Mountain, Navigation2, Plus, Ruler, RotateCcw, X } from 'lucide-react';
+import { buildNepalWeatherFeatures, weatherLegend, type NepalWeather, type WeatherTab, type WeatherVariable, type WeatherView } from '../lib/nepal-weather';
 import { useWorkspace, type SavedLayer } from '../context/WorkspaceContext';
 import { formatMeasure, lineLengthMeters, niceScale, polygonAreaSqMeters,
   segmentLengthMeters, type LngLatPair } from '../lib/geometry';
 
 export type Basemap = 'osm' | 'topographic' | 'positron' | 'liberty' | 'bright';
-export type WeatherPoint = {
-  latitude: number; longitude: number; temperatureF: string;
-  precipitationPct: number | null; label: string;
+export type WeatherOverlay = {
+  data: NepalWeather;
+  mode: WeatherTab;
+  variable: WeatherVariable;
+  view: WeatherView;
+  index: number;
 };
+
 const OSM_STYLE: maplibregl.StyleSpecification = {
   version: 8,
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
   sources: { osm: { type: 'raster', tileSize: 256, maxzoom: 19,
     tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
     attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>' } },
@@ -20,6 +26,7 @@ const OSM_STYLE: maplibregl.StyleSpecification = {
 };
 const TOPO_STYLE: maplibregl.StyleSpecification = {
   version: 8,
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
   sources: { topo: { type: 'raster', tileSize: 256, maxzoom: 16,
     tiles: ['https://tile.openmaps.fr/opentopomap/{z}/{x}/{y}.png'],
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, SRTM · © <a href="https://opentopomap.org/">OpenTopoMap</a> (CC BY-SA)' } },
@@ -32,7 +39,7 @@ const BASEMAPS: Record<Basemap, string | maplibregl.StyleSpecification> = {
   bright: 'https://tiles.openfreemap.org/styles/bright'
 };
 const NIGHT_STYLE = 'https://tiles.openfreemap.org/styles/fiord';
-const CORRIDOR: [[number, number], [number, number]] = [[84.98, 27.68], [85.74, 28.42]];
+const NEPAL: [[number, number], [number, number]] = [[79.95, 26.25], [88.46, 30.65]];
 const SUFFIXES = ['fill', 'outline', 'lines', 'points'];
 const sourceId = (id: string) => `fs-layer-${id}`;
 const layerId = (id: string, suffix: string) => `${sourceId(id)}-${suffix}`;
@@ -93,20 +100,21 @@ type Props = {
   fullBleed?: boolean;
   basemap?: Basemap;
   layers?: SavedLayer[];
-  weatherPoint?: WeatherPoint | null;
+  weatherOverlay?: WeatherOverlay | null;
   onOpenBasemaps?: () => void;
   onOpenWeather?: () => void;
   onMeasureStart?: () => void;
 };
 
 export default function MapView({
-  height = 440, fullBleed = false, basemap = 'osm', layers = [], weatherPoint = null,
+  height = 440, fullBleed = false, basemap = 'osm', layers = [], weatherOverlay = null,
   onOpenBasemaps, onOpenWeather, onMeasureStart
 }: Props) {
   const { theme } = useWorkspace();
   const mount = useRef<HTMLDivElement>(null);
   const map = useRef<MapInstance | null>(null);
-  const weatherMarker = useRef<maplibregl.Marker | null>(null);
+  const weatherRef = useRef<WeatherOverlay | null>(weatherOverlay);
+  const weatherSync = useRef<() => void>(() => {});
   const activeLayers = useRef(layers);
   const darkRef = useRef(theme === 'dark');
   const styleKey = useRef('light:osm');
@@ -116,6 +124,7 @@ export default function MapView({
   const drawnRef = useRef<() => void>(() => {});
   const lastShown = useRef<string[]>([]);
   const [tilted, setTilted] = useState(false);
+  const [bearing, setBearing] = useState(0);
   const [mapWarning, setMapWarning] = useState('');
   const [measureMode, setMeasureMode] = useState<MeasureMode | null>(null);
   const [points, setPoints] = useState<LngLatPair[]>([]);
@@ -126,6 +135,7 @@ export default function MapView({
 
   measureRef.current = { mode: measureMode, points, hover, drawing };
   activeLayers.current = layers;
+  weatherRef.current = weatherOverlay;
   darkRef.current = theme === 'dark';
 
   const sync = () => {
@@ -138,6 +148,73 @@ export default function MapView({
     syncedIds.current = nextIds;
   };
   syncRef.current = sync;
+
+  const syncWeather = () => {
+    const instance = map.current;
+    if (!instance || !instance.isStyleLoaded()) return;
+    const overlay = weatherRef.current;
+    const ids = ['fs-npl-point-circles', 'fs-npl-point-labels', 'fs-npl-grid-fill'];
+    if (!overlay) {
+      ids.forEach(id => { if (instance.getLayer(id)) instance.removeLayer(id); });
+      ['fs-npl-point-source', 'fs-npl-grid-source'].forEach(id => {
+        if (instance.getSource(id)) instance.removeSource(id);
+      });
+      return;
+    }
+    const features = buildNepalWeatherFeatures(overlay.data, overlay.mode, overlay.variable, overlay.index);
+    const ps = instance.getSource('fs-npl-point-source') as GeoJSONSource | undefined;
+    const gs = instance.getSource('fs-npl-grid-source') as GeoJSONSource | undefined;
+    if (ps) ps.setData(features.points);
+    else instance.addSource('fs-npl-point-source', { type: 'geojson', data: features.points });
+    if (gs) gs.setData(features.grid);
+    else instance.addSource('fs-npl-grid-source', { type: 'geojson', data: features.grid });
+    if (!instance.getLayer('fs-npl-grid-fill')) {
+      instance.addLayer({
+        id: 'fs-npl-grid-fill', type: 'fill', source: 'fs-npl-grid-source',
+        paint: {
+          'fill-color': ['get', 'color'],
+          'fill-opacity': 0.73,
+          'fill-antialias': true
+        }
+      });
+    }
+    if (!instance.getLayer('fs-npl-point-circles')) {
+      instance.addLayer({
+        id: 'fs-npl-point-circles', type: 'circle', source: 'fs-npl-point-source',
+        paint: {
+          'circle-color': ['get','color'], 'circle-radius': [
+            'interpolate', ['linear'], ['zoom'], 5, 4, 8, 8, 12, 11
+          ],
+          'circle-stroke-color': '#fdfefe', 'circle-stroke-width': 1.5,
+          'circle-opacity': 0.95
+        }
+      });
+    }
+    if (!instance.getLayer('fs-npl-point-labels')) {
+      instance.addLayer({
+        id: 'fs-npl-point-labels', type: 'symbol', source: 'fs-npl-point-source',
+        minzoom: 6.5,
+        layout: {
+          'text-field': ['get','label'],
+          'text-size': 11,
+          'text-font': ['Noto Sans Regular'],
+          'text-anchor': 'left',
+          'text-offset': [0.85, 0],
+          'text-allow-overlap': false
+        },
+        paint: {
+          'text-color': darkRef.current ? '#f5f8ff' : '#1f3d56',
+          'text-halo-color': darkRef.current ? '#24354b' : '#ffffff',
+          'text-halo-width': 1.5
+        }
+      });
+    }
+    const isGrid = overlay.view === 'grid';
+    instance.setLayoutProperty('fs-npl-grid-fill', 'visibility', isGrid ? 'visible' : 'none');
+    instance.setLayoutProperty('fs-npl-point-circles', 'visibility', isGrid ? 'none' : 'visible');
+    instance.setLayoutProperty('fs-npl-point-labels', 'visibility', isGrid ? 'none' : 'visible');
+  };
+  weatherSync.current = syncWeather;
 
   const draw = () => {
     const instance = map.current;
@@ -162,7 +239,7 @@ export default function MapView({
   useEffect(() => {
     if (!mount.current) return;
     const instance = new maplibregl.Map({
-      container: mount.current, center: [85.33, 28.06], zoom: 9,
+      container: mount.current, center: [84.30, 28.55], zoom: 6.5,
       pitch: 0, maxPitch: 60, renderWorldCopies: false,
       attributionControl: false, style: OSM_STYLE
     });
@@ -181,8 +258,12 @@ export default function MapView({
       setStatus(previous => ({ ...previous, zoom: instance.getZoom(), mpp,
         latitude: center.lat, longitude: center.lng }));
     }
-    instance.on('load', updatePosition);
+    instance.on('load', () => {
+      instance.fitBounds(NEPAL, { padding: { top: 65, bottom: 85, left: 345, right: 85 }, duration: 0 });
+      updatePosition();
+    });
     instance.on('moveend', updatePosition);
+    instance.on('rotate', () => setBearing(instance.getBearing()));
     instance.on('mousemove', event => {
       const now = performance.now();
       if (now - lastMouse.current < 85) return;
@@ -196,6 +277,7 @@ export default function MapView({
     instance.on('mouseout', updatePosition);
     instance.on('style.load', () => {
       syncedIds.current = [];
+      weatherSync.current();
       syncRef.current();
       drawnRef.current();
     });
@@ -211,6 +293,23 @@ export default function MapView({
           setPoints(previous => [...previous, [event.lngLat.lng, event.lngLat.lat]]);
         }
         return;
+      }
+      const weatherPick = weatherRef.current;
+      if (weatherPick && weatherPick.view === 'point' && instance.getLayer('fs-npl-point-circles')) {
+        const weatherFeature = instance.queryRenderedFeatures(event.point, { layers: ['fs-npl-point-circles'] })[0];
+        if (weatherFeature) {
+          const props = weatherFeature.properties || {};
+          const root = document.createElement('div');
+          root.className = 'fs-popup-content';
+          const title = document.createElement('strong');
+          title.textContent = 'Open-Meteo sample';
+          const detail = document.createElement('span');
+          detail.textContent = String(props.label ?? '—') + ' · ' + String(props.time ?? '');
+          root.append(title, detail);
+          new maplibregl.Popup({ maxWidth: '260px', closeOnClick: true })
+            .setLngLat(event.lngLat).setDOMContent(root).addTo(instance);
+          return;
+        }
       }
       const selectable = activeLayers.current.filter(layer => layer.visible).flatMap(layer =>
         ['points', 'lines', 'fill'].map(suffix => layerId(layer.id, suffix)))
@@ -236,8 +335,6 @@ export default function MapView({
     resize.observe(mount.current);
     return () => {
       resize.disconnect();
-      weatherMarker.current?.remove();
-      weatherMarker.current = null;
       map.current = null;
       instance.remove();
     };
@@ -286,22 +383,9 @@ export default function MapView({
   }, [measureMode, points, hover, drawing]);
 
   useEffect(() => {
-    const instance = map.current;
-    weatherMarker.current?.remove();
-    weatherMarker.current = null;
-    if (!instance || !weatherPoint) return;
-    const el = document.createElement('div');
-    el.className = 'fs-weather-map-pin';
-    const temp = document.createElement('strong');
-    temp.textContent = weatherPoint.temperatureF;
-    const sub = document.createElement('small');
-    sub.textContent = weatherPoint.precipitationPct == null
-      ? weatherPoint.label : `${weatherPoint.precipitationPct.toFixed(0)}% rain`;
-    el.append(temp, sub);
-    weatherMarker.current = new maplibregl.Marker({ element: el, anchor: 'bottom' })
-      .setLngLat([weatherPoint.longitude, weatherPoint.latitude]).addTo(instance);
-    return () => { weatherMarker.current?.remove(); weatherMarker.current = null; };
-  }, [weatherPoint]);
+    weatherSync.current();
+  }, [weatherOverlay]);
+
 
   const start = (mode: MeasureMode) => {
     setMeasureMode(mode); setPoints([]); setHover(null); setDrawing(true);
@@ -328,7 +412,7 @@ export default function MapView({
         onClick={() => { if (measureMode) closeMeasure(); else { onMeasureStart?.(); start('distance'); } }}><Ruler size={19}/></button>
       <span className="fs-tool-divider"/>
       <button type="button" title="Zoom to study extent" aria-label="Zoom to study extent"
-        onClick={() => map.current?.fitBounds(CORRIDOR, { padding: 55, duration: 500 })}><Crosshair size={19}/></button>
+        onClick={() => map.current?.fitBounds(NEPAL, { padding: { top: 65, bottom: 85, left: 345, right: 85 }, duration: 500 })}><Crosshair size={19}/></button>
       <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => map.current?.zoomIn()}><Plus size={19}/></button>
       <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => map.current?.zoomOut()}><Minus size={19}/></button>
       <span className="fs-tool-divider"/>
@@ -370,6 +454,26 @@ export default function MapView({
       <i/>
       <span className="fs-status-scale"><span className="fs-scale-bar" style={{ width: scale.width + 'px' }}/><strong>{scale.label}</strong></span>
     </div>
+    <button type="button" className="fs-north-indicator"
+      onClick={() => map.current?.easeTo({ bearing: 0, duration: 350 })}
+      title="North arrow — reset map bearing" aria-label="North arrow, reset bearing">
+      <Navigation2 size={21} strokeWidth={2} style={{ transform: `rotate(${-bearing}deg)` }}/>
+      <span>N</span>
+    </button>
+    {weatherOverlay && <div className="fs-national-weather-legend" aria-label="Weather map legend">
+      <div className="fs-weather-legend-heading">
+        <strong>{weatherOverlay.variable === 'temperature' ? 'Temperature' : 'Precipitation'}</strong>
+        <span>{weatherOverlay.variable === 'temperature' ? '°F' : 'mm'}</span>
+      </div>
+      <div className="fs-weather-legend-colors">
+        {weatherLegend(weatherOverlay.variable).map((entry, index) =>
+          <div className="fs-weather-legend-entry" key={index}>
+            <i style={{ background: entry.color }}/>
+            <span>{entry.label}</span>
+          </div>)}
+      </div>
+      <small>{weatherOverlay.view === 'grid' ? 'Interpolated display grid' : 'Sampled forecast points'} · Open-Meteo</small>
+    </div>}
     {mapWarning && <span className="fs-map-tile-warning" role="status">{mapWarning}</span>}
   </div>;
 }

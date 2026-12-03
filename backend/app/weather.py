@@ -9,6 +9,7 @@ import asyncio
 from datetime import datetime, timezone
 from time import monotonic
 from typing import Any
+from .nepal_weather_grid import national_sampling
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
@@ -20,7 +21,7 @@ LOCATIONS = {
     "syabrubesi": (28.16, 85.34, "Syabrubesi area"),
 }
 _FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
-_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_cache: dict[str, tuple[float, Any]] = {}
 _cache_lock = asyncio.Lock()
 _TTL_SECONDS = 300
 
@@ -50,7 +51,7 @@ def _location(key: str) -> tuple[float, float, str]:
     return location
 
 
-async def _request(params: dict[str, Any]) -> dict[str, Any]:
+async def _request(params: dict[str, Any]) -> Any:
     key = "&".join(f"{name}={params[name]}" for name in sorted(params))
     now = monotonic()
     cached = _cache.get(key)
@@ -66,7 +67,7 @@ async def _request(params: dict[str, Any]) -> dict[str, Any]:
                 response = await client.get(_FORECAST_URL, params=params)
                 response.raise_for_status()
                 data = response.json()
-            if not isinstance(data, dict):
+            if not isinstance(data, (dict, list)):
                 raise ValueError("Unexpected weather response")
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(status_code=503, detail="Weather provider temporarily unavailable") from exc
@@ -140,3 +141,69 @@ async def forecast(
     except ValueError as exc:
         raise HTTPException(status_code=503, detail="Invalid provider timestamp") from exc
     return {**base, "mode": "forecast", "hours": samples}
+
+
+@router.get("/nepal")
+async def national_weather(hours: int = Query(default=48, ge=12, le=72)) -> dict[str, Any]:
+    """National point samples for current data and hourly time playback.
+
+    The client interpolates the sparse samples onto generalized Nepal display
+    cells. These are explicitly NOT native model raster grid cells.
+    """
+    sites, mask = national_sampling()
+    params = {
+        "latitude": ",".join(str(s["latitude"]) for s in sites),
+        "longitude": ",".join(str(s["longitude"]) for s in sites),
+        "current": "temperature_2m,precipitation,relative_humidity_2m,wind_speed_10m,weather_code",
+        "hourly": "temperature_2m,precipitation,precipitation_probability,weather_code",
+        "forecast_hours": hours,
+        "timezone": "UTC",
+    }
+    records = await _request(params)
+    if not isinstance(records, list) or len(records) != len(sites):
+        raise HTTPException(503, detail="Weather provider returned an incomplete national batch")
+
+    output = []
+    reference_times: list[str] | None = None
+    hourly_keys = ("time", "temperature_2m", "precipitation", "precipitation_probability", "weather_code")
+    try:
+        for site, record in zip(sites, records, strict=True):
+            current = record["current"]
+            hourly = record["hourly"]
+            if not all(isinstance(hourly.get(key), list) and len(hourly[key]) == hours for key in hourly_keys):
+                raise ValueError("Incomplete weather timeseries")
+            timestamps = [_iso_utc(value) for value in hourly["time"]]
+            if reference_times is None:
+                reference_times = timestamps
+            elif timestamps != reference_times:
+                raise ValueError("Mismatched timestamps across sites")
+            output.append({
+                **site,
+                "current": {
+                    "time": _iso_utc(current["time"]),
+                    "temperature_c": _number(current.get("temperature_2m")),
+                    "precipitation_mm": _number(current.get("precipitation")),
+                    "humidity_pct": _number(current.get("relative_humidity_2m")),
+                    "wind_kmh": _number(current.get("wind_speed_10m")),
+                    "weather_code": current.get("weather_code"),
+                },
+                "hourly": {
+                    "temperature_c": [_number(x) for x in hourly["temperature_2m"]],
+                    "precipitation_mm": [_number(x) for x in hourly["precipitation"]],
+                    "precipitation_probability_pct": [_number(x) for x in hourly["precipitation_probability"]],
+                    "weather_code": hourly["weather_code"],
+                },
+            })
+    except (TypeError, KeyError, ValueError) as exc:
+        raise HTTPException(503, detail="Invalid weather provider time-series response") from exc
+
+    return {
+        "provider": "Open-Meteo",
+        "data_type": "model-derived national sample points",
+        "timezone": "UTC",
+        "timestamps": reference_times or [],
+        "samples": output,
+        "display_grid": mask,
+        "display_grid_method": "IDW interpolation of model-derived point samples; not native weather-model grid",
+        "mask_source": "Natural Earth generalized Nepal outline, visual reference only",
+    }

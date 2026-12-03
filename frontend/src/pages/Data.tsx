@@ -5,41 +5,44 @@ import { useWorkspace } from '../context/WorkspaceContext';
 const MAX_BYTES = 20 * 1024 * 1024;
 const GEO_TYPES = new Set(['Point','MultiPoint','LineString','MultiLineString','Polygon','MultiPolygon','GeometryCollection']);
 
-function validateGeoJSON(source: unknown): GeoJSON.FeatureCollection {
+type UploadSource = 'auto' | 'EPSG:4326' | 'EPSG:3857' | 'EPSG:32644' | 'EPSG:32645' | 'EPSG:32646';
+function geographicGeoJSON(source: unknown, selected: UploadSource): GeoJSON.FeatureCollection | null {
   if (!source || typeof source !== 'object' || !('type' in source) ||
     source.type !== 'FeatureCollection' || !('features' in source) ||
-    !Array.isArray(source.features)) {
-    throw new Error('Upload a valid GeoJSON FeatureCollection.');
+    !Array.isArray(source.features)) throw new Error('Invalid GeoJSON FeatureCollection.');
+  if (source.features.length > 10000) throw new Error('Maximum 10,000 features.');
+  const metadata = 'crs' in source ? source.crs : null;
+  const name = metadata && typeof metadata === 'object' && 'properties' in metadata &&
+    metadata.properties && typeof metadata.properties === 'object' &&
+    'name' in metadata.properties ? String(metadata.properties.name).toUpperCase() : '';
+  const geoMeta = !name || name.includes('4326') || name.includes('CRS84');
+  if (selected !== 'auto' && selected !== 'EPSG:4326') return null;
+  if (selected === 'auto' && !geoMeta) return null;
+  const coordsValid = (value: unknown): boolean => {
+    if (!Array.isArray(value)) return false;
+    if (value.length >= 2 && typeof value[0] === 'number' && typeof value[1] === 'number') {
+      return Number.isFinite(value[0]) && Number.isFinite(value[1]) &&
+        Math.abs(value[0]) <= 180 && Math.abs(value[1]) <= 90;
+    }
+    return value.length > 0 && value.every(coordsValid);
+  };
+  const geometriesValid = (geo: GeoJSON.Geometry | null): boolean => {
+    if (!geo) return false;
+    if (geo.type === 'GeometryCollection') return geo.geometries.every(geometriesValid);
+    return coordsValid(geo.coordinates);
+  };
+  const cast = source as GeoJSON.FeatureCollection;
+  if (!cast.features.every(feature => feature?.type === 'Feature' && geometriesValid(feature.geometry))) {
+    return null;
   }
-  if ('crs' in source) throw new Error('Use WGS 84 longitude/latitude (EPSG:4326) GeoJSON.');
-  if (source.features.length > 10000) throw new Error('Maximum 10,000 features per layer.');
-
-  const checkCoordinates = (coordinates: unknown): void => {
-    if (!Array.isArray(coordinates)) throw new Error('Invalid coordinates.');
-    if (typeof coordinates[0] === 'number' && typeof coordinates[1] === 'number') {
-      if (!Number.isFinite(coordinates[0]) || !Number.isFinite(coordinates[1]) ||
-        Math.abs(coordinates[0]) > 180 || Math.abs(coordinates[1]) > 90) {
-        throw new Error('Coordinates must be WGS 84 [longitude, latitude].');
-      }
-    } else coordinates.forEach(checkCoordinates);
-  };
-  const checkGeometry = (geometry: GeoJSON.Geometry | null): void => {
-    if (!geometry || !GEO_TYPES.has(geometry.type)) throw new Error('Unsupported geometry type.');
-    if (geometry.type === 'GeometryCollection') geometry.geometries.forEach(checkGeometry);
-    else checkCoordinates(geometry.coordinates);
-  };
-  const collection = source as GeoJSON.FeatureCollection;
-  collection.features.forEach(feature => {
-    if (feature.type !== 'Feature') throw new Error('Invalid GeoJSON feature.');
-    checkGeometry(feature.geometry);
-  });
-  return collection;
+  return { type: 'FeatureCollection', features: cast.features };
 }
 
 export default function Data() {
   const { layers, loadingLayers, addLayer, removeLayer, setLayerVisible } = useWorkspace();
   const [search, setSearch] = useState('');
   const [importing, setImporting] = useState(false);
+  const [sourceCRS, setSourceCRS] = useState<UploadSource>('auto');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [pendingDeletion, setPendingDeletion] = useState<string | null>(null);
@@ -51,7 +54,20 @@ export default function Data() {
       if (file.size > MAX_BYTES) throw new Error('Maximum file size is 20 MB.');
       let collection: GeoJSON.FeatureCollection;
       if (/\.(geojson|json)$/i.test(file.name)) {
-        collection = validateGeoJSON(JSON.parse(await file.text()) as unknown);
+        const raw = JSON.parse(await file.text()) as unknown;
+        const direct = geographicGeoJSON(raw, sourceCRS);
+        if (direct) collection = direct;
+        else {
+          const form = new FormData();
+          form.append('file', file);
+          form.append('source_crs', sourceCRS);
+          let response: Response;
+          try { response = await fetch('/api/layers/import-geojson', { method: 'POST', body: form }); }
+          catch { throw new Error('Projected GeoJSON requires the Python API (port 8000) for reprojection.'); }
+          const parsed = await response.json();
+          if (!response.ok) throw new Error(parsed.detail || 'GeoJSON reprojection failed.');
+          collection = parsed.preview as GeoJSON.FeatureCollection;
+        }
       } else if (/\.zip$/i.test(file.name)) {
         const form = new FormData();
         form.append('file', file);
@@ -75,6 +91,18 @@ export default function Data() {
   return <div className="fs-data-page fs-data-page--v5">
     <div className="fs-data-heading fs-data-heading--v5">
       <h1>Data library</h1>
+      <div className="fs-data-upload-actions">
+        <label className="fs-crs-field" htmlFor="fs-upload-crs">Source CRS
+          <select id="fs-upload-crs" value={sourceCRS}
+            onChange={event => setSourceCRS(event.target.value as UploadSource)}>
+            <option value="auto">Auto detect</option>
+            <option value="EPSG:4326">WGS 84 · EPSG:4326</option>
+            <option value="EPSG:3857">Web Mercator · EPSG:3857</option>
+            <option value="EPSG:32644">UTM 44N · EPSG:32644</option>
+            <option value="EPSG:32645">UTM 45N · EPSG:32645</option>
+            <option value="EPSG:32646">UTM 46N · EPSG:32646</option>
+          </select>
+        </label>
       <label htmlFor="fs-upload-file" className="fs-data-upload">
         <Upload size={17}/>{importing ? 'Uploading…' : 'Upload data'}
         <input id="fs-upload-file" type="file" accept=".geojson,.json,.zip" disabled={importing}
@@ -84,6 +112,7 @@ export default function Data() {
             event.currentTarget.value = '';
           }}/>
       </label>
+      </div>
     </div>
     <section className="fs-data-section fs-data-section--v5">
       <div className="fs-data-section-top">

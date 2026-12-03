@@ -11,6 +11,7 @@ import './styles.css';
 import './studio.css';
 import './map-polish.css';
 import './map-v5.css';
+import './map-v6.css';
 import { WorkspaceProvider } from './context/WorkspaceContext';
 
 createRoot(document.getElementById('root')!).render(
