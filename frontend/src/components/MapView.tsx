@@ -41,6 +41,7 @@ export default function MapView({
   const mapRef = useRef<MapInstance | null>(null);
   const applyRef = useRef<(() => void) | null>(null);
   const layerRef = useRef<GeoJSON.FeatureCollection | null>(layerGeojson);
+  const basemapRef = useRef<Basemap>('light');
   const [tilted, setTilted] = useState(false);
   const [tileError, setTileError] = useState(false);
 
@@ -128,7 +129,11 @@ export default function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (map) { setTileError(false); map.setStyle(basemaps[basemap]); }
+    if (map && basemapRef.current !== basemap) {
+      basemapRef.current = basemap;
+      setTileError(false);
+      map.setStyle(basemaps[basemap]);
+    }
   }, [basemap]);
 
   useEffect(() => {
