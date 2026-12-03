@@ -1,0 +1,47 @@
+name: River and building source QA
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'data/building_and_river/**'
+      - 'analysis/python/**'
+      - 'tests/test_provided_project_assets.py'
+      - '.github/workflows/reach-source-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  draft-reaches:
+    name: Audit actual shapefiles and package DRAFT reach geometry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install Python spatial dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Real-data geometry regression
+        run: python -m pytest -q tests/test_provided_project_assets.py
+      - name: Audit original river and building status points
+        run: |
+          mkdir -p data/qa/draft_reaches_5km
+          python -m analysis.python.pipeline project-assets > data/qa/source_asset_audit.json
+      - name: Generate non-final reach segmentation for GIS review
+        run: |
+          python -m analysis.python.pipeline project-assets \
+            --generate-reaches --output-dir data/qa/draft_reaches_5km \
+            > data/qa/draft_generation_log.json
+      - name: Upload unapproved QA review package
+        uses: actions/upload-artifact@v4
+        with:
+          name: unapproved-bhotekoshi-reaches-5km
+          path: data/qa/
+          retention-days: 30
+          if-no-files-found: error
