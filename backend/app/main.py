@@ -13,12 +13,14 @@ import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from .weather import router as weather_router
 
 BASE = Path(__file__).resolve().parents[2]
 REACHES_PATH = Path(os.getenv("FLOODSCOPE_REACHES", BASE / "data" / "processed" / "reach_statistics.geojson"))
 MAX_UPLOAD = 20 * 1024 * 1024
 app = FastAPI(title="FloodScope Nepal API", version="0.1.0", description="Reproducible spatial analytics portal")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST"], allow_headers=["*"])
+app.include_router(weather_router)
 
 @app.get("/api/health")
 def health():

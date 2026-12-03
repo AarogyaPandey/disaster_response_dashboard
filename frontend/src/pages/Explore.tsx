@@ -1,28 +1,37 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BarChart3, Check, ChevronLeft, ChevronRight, CloudRain,
-  CloudSun, Database, Droplets, Layers3, MapPinned, RefreshCw, X } from 'lucide-react';
-import MapView, { type Basemap } from '../components/MapView';
-import { fmt, getJSON, type Reach } from '../lib/api';
+import { BarChart3, Check, ChevronLeft, ChevronRight, CloudSun, Database,
+  Droplets, Layers3, MapPin, Pause, Play, RefreshCw, Wind, X } from 'lucide-react';
+import MapView, { type Basemap, type WeatherPoint } from '../components/MapView';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { fmt, getJSON, type Reach } from '../lib/api';
+import { WEATHER_POINTS, getForecastWeather, getMonitorWeather, toFahrenheit,
+  isoUtcLabel, weatherLabel, type ForecastWeather, type MonitorWeather } from '../lib/weather';
 
-type Weather = { time: string; temperature_2m: number | null; precipitation: number | null };
-const BASEMAPS: { id: Basemap; label: string; detail: string }[] = [
-  { id: 'osm', label: 'OpenStreetMap', detail: 'Standard' },
-  { id: 'positron', label: 'Light', detail: 'Clean' },
-  { id: 'liberty', label: 'Streets', detail: 'Detailed' }
+type Tab = 'monitor' | 'forecast' | 'archive';
+const BASEMAPS: { id: Basemap; label: string; description: string; category: string }[] = [
+  { id: 'osm', label: 'OpenStreetMap', description: 'Reference streets', category: 'osm' },
+  { id: 'topographic', label: 'Topographic', description: 'Terrain contours', category: 'topographic' },
+  { id: 'positron', label: 'Light canvas', description: 'Muted gray', category: 'positron' },
+  { id: 'liberty', label: 'Streets', description: 'Detailed roads', category: 'liberty' },
+  { id: 'bright', label: 'Bright', description: 'High contrast', category: 'bright' }
 ];
 
 export default function Explore() {
-  const { theme, layers, setLayerVisible } = useWorkspace();
+  const { layers, theme, setLayerVisible } = useWorkspace();
   const [basemap, setBasemap] = useState<Basemap>('osm');
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [tab, setTab] = useState<'layers' | 'reach'>('layers');
   const [basemapOpen, setBasemapOpen] = useState(false);
-  const [weatherOpen, setWeatherOpen] = useState(false);
-  const [weather, setWeather] = useState<Weather | null>(null);
-  const [weatherLoading, setWeatherLoading] = useState(false);
-  const [weatherError, setWeatherError] = useState('');
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [tab, setTab] = useState<Tab>('monitor');
+  const [location, setLocation] = useState('corridor');
+  const [monitor, setMonitor] = useState<MonitorWeather | null>(null);
+  const [forecast, setForecast] = useState<ForecastWeather | null>(null);
+  const [forecastIndex, setForecastIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [monitorBusy, setMonitorBusy] = useState(false);
+  const [forecastBusy, setForecastBusy] = useState(false);
+  const [monitorError, setMonitorError] = useState('');
+  const [forecastError, setForecastError] = useState('');
   const [layerError, setLayerError] = useState('');
   const [reaches, setReaches] = useState<Reach[]>([]);
   const [reachId, setReachId] = useState('');
@@ -32,138 +41,200 @@ export default function Explore() {
   useEffect(() => {
     getJSON<{ reaches: Reach[] }>('/reaches').then(result => setReaches(result.reaches)).catch(() => {});
   }, []);
+
   useEffect(() => {
-    function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape') { setBasemapOpen(false); setWeatherOpen(false); }
+    if (tab !== 'monitor') return;
+    let active = true;
+    setMonitorBusy(true);
+    setMonitorError('');
+    setMonitor(null);
+    getMonitorWeather(location).then(data => {
+      if (active) setMonitor(data);
+    }).catch(() => {
+      if (active) setMonitorError('Current weather unavailable. Check the API.');
+    }).finally(() => { if (active) setMonitorBusy(false); });
+    return () => { active = false; };
+  }, [location, tab]);
+
+  useEffect(() => {
+    if (tab !== 'forecast') return;
+    let active = true;
+    setForecastBusy(true);
+    setForecastError('');
+    setForecast(null);
+    setForecastIndex(0);
+    setPlaying(false);
+    getForecastWeather(location, 3).then(data => {
+      if (active) setForecast(data);
+    }).catch(() => {
+      if (active) setForecastError('Forecast unavailable. Check the API.');
+    }).finally(() => { if (active) setForecastBusy(false); });
+    return () => { active = false; };
+  }, [location, tab]);
+
+  useEffect(() => {
+    if (!playing || tab !== 'forecast' || !forecast?.hours.length) return;
+    const interval = window.setInterval(() => {
+      setForecastIndex(previous => (previous + 1) % forecast.hours.length);
+    }, 850);
+    return () => window.clearInterval(interval);
+  }, [playing, tab, forecast]);
+
+  useEffect(() => {
+    function onEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setBasemapOpen(false);
     }
-    window.addEventListener('keydown', escape);
-    return () => window.removeEventListener('keydown', escape);
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
   }, []);
 
-  async function loadWeather() {
-    setWeatherError('');
-    setWeatherLoading(true);
-    try {
-      const response = await getJSON<Weather>('/weather/current?latitude=28.14&longitude=85.32');
-      setWeather(response);
-    } catch {
-      setWeatherError('Weather service unavailable.');
-    } finally { setWeatherLoading(false); }
+  async function refreshMonitor() {
+    setMonitorBusy(true);
+    setMonitorError('');
+    try { setMonitor(await getMonitorWeather(location)); }
+    catch { setMonitorError('Current weather unavailable.'); }
+    finally { setMonitorBusy(false); }
   }
-  const fahrenheit = weather?.temperature_2m == null
-    ? null : (weather.temperature_2m * 9 / 5 + 32);
-  const precipitation = weather?.precipitation ?? null;
-  const isRaining = precipitation !== null && precipitation > 0;
-  useEffect(() => {
-    if (weatherOpen && weather == null) void loadWeather();
-  }, [weatherOpen]);
 
-  const WeatherIcon = isRaining ? CloudRain : CloudSun;
+  const hour = forecast?.hours[forecastIndex] ?? null;
+  const weatherPoint: WeatherPoint | null = tab === 'forecast' && forecast && hour
+    ? { latitude: forecast.latitude, longitude: forecast.longitude,
+      temperatureF: toFahrenheit(hour.temperature_c),
+      precipitationPct: hour.precipitation_probability_pct,
+      label: 'Forecast' }
+    : tab === 'monitor' && monitor
+      ? { latitude: monitor.latitude, longitude: monitor.longitude,
+        temperatureF: toFahrenheit(monitor.temperature_c),
+        precipitationPct: null, label: 'Current' }
+      : null;
 
-  return <section className="fs-map-page fs-map-page--v4" aria-label="FloodScope map workspace">
-    <MapView fullBleed basemap={basemap} layers={layers}
-      onOpenBasemaps={() => { setBasemapOpen(open => !open); setWeatherOpen(false); }}
-      onOpenWeather={() => { setWeatherOpen(open => !open); setBasemapOpen(false); }} />
+  return <section className="fs-map-page fs-map-page--v5" aria-label="FloodScope map explorer">
+    <MapView fullBleed layers={layers} basemap={basemap} weatherPoint={weatherPoint}
+      onOpenBasemaps={() => setBasemapOpen(value => !value)}
+      onOpenWeather={() => { setTab('monitor'); setPanelOpen(true); setBasemapOpen(false); }} />
 
-    {panelOpen ? <aside className="fs-layer-panel fs-layer-panel--v4" aria-label="Map layers">
-      <div className="fs-panel-header fs-panel-header--v4">
-        <div><h1>Layers</h1><small>Map controls</small></div>
-        <button type="button" className="fs-small-icon" aria-label="Collapse layer panel"
+    {panelOpen ? <aside className="fs-layer-panel fs-layer-panel--v5" aria-label="Monitoring and map layers">
+      <div className="fs-panel-header fs-panel-header--v5">
+        <div><h1>Layers</h1></div>
+        <button type="button" className="fs-small-icon" aria-label="Collapse panel"
           onClick={() => setPanelOpen(false)}><ChevronLeft size={19}/></button>
       </div>
-      <div className="fs-panel-tabs" role="tablist" aria-label="Map sections">
-        <button id="fs-tab-layers" type="button" role="tab" aria-selected={tab === 'layers'}
-          aria-controls="fs-panel-content" className={tab === 'layers' ? 'selected' : ''}
-          onClick={() => setTab('layers')}><Layers3 size={16}/> Layers</button>
-        <button id="fs-tab-reach" type="button" role="tab" aria-selected={tab === 'reach'}
-          aria-controls="fs-panel-content" className={tab === 'reach' ? 'selected' : ''}
-          onClick={() => setTab('reach')}><BarChart3 size={16}/> Reach</button>
+      <div className="fs-monitor-tabs" role="tablist" aria-label="Map modes">
+        {(['monitor', 'forecast', 'archive'] as const).map(mode => (
+          <button type="button" key={mode} role="tab" id={`tab-${mode}`}
+            aria-selected={tab === mode} aria-controls="fs-map-tab-panel"
+            className={tab === mode ? 'active' : ''}
+            onClick={() => { setTab(mode); setBasemapOpen(false); setPlaying(false); }}>
+            {mode === 'monitor' ? 'MONITOR' : mode === 'forecast' ? 'FORECAST' : 'ARCHIVE'}
+          </button>
+        ))}
       </div>
-      <div className="fs-panel-body fs-panel-body--v4" id="fs-panel-content" role="tabpanel"
-        aria-labelledby={tab === 'layers' ? 'fs-tab-layers' : 'fs-tab-reach'}>
-        {tab === 'layers' ? <>
-          <div className="fs-section-label">EVENT</div>
-          <div className="fs-event-selector fs-event-selector--v4">
-            <MapPinned size={17}/>
-            <div><strong>Bhotekoshi–Trishuli</strong><span>2026-08-26</span></div>
+      <div className="fs-panel-body fs-panel-body--v5" id="fs-map-tab-panel" role="tabpanel"
+        aria-labelledby={`tab-${tab}`}>
+        {tab !== 'archive' && <>
+          <label className="fs-compact-label" htmlFor="fs-weather-location">LOCATION</label>
+          <div className="fs-location-wrap"><MapPin size={15}/>
+            <select id="fs-weather-location" value={location} onChange={event => setLocation(event.target.value)}>
+              {WEATHER_POINTS.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+            </select>
           </div>
-          <div className="fs-panel-section-line">
-            <div className="fs-section-label">DATA LAYERS</div>
-            <Link to="/data" aria-label="Manage data layers" title="Manage data layers"><Database size={16}/></Link>
+        </>}
+        {tab === 'monitor' && <>
+          <div className="fs-monitor-topline">
+            <span>Current conditions</span>
+            <button type="button" title="Refresh current weather" aria-label="Refresh weather"
+              onClick={() => void refreshMonitor()} disabled={monitorBusy}><RefreshCw size={16}/></button>
           </div>
-          {layers.length === 0 && <div className="fs-layers-empty">
-            <Layers3 size={22}/>
-            <span>No data layers</span>
+          {monitorBusy && <div className="fs-compact-loading">Loading weather…</div>}
+          {monitorError && <p className="fs-panel-message" role="status">{monitorError}</p>}
+          {monitor && <div className="fs-monitor-weather">
+            <div className="fs-monitor-main">
+              <CloudSun size={27} strokeWidth={1.5}/>
+              <div><strong>{toFahrenheit(monitor.temperature_c)}</strong>
+                <small>{weatherLabel(monitor.weather_code)}</small></div>
+            </div>
+            <div className="fs-monitor-stats">
+              <div><Droplets size={15}/><span>Rain</span><strong>{monitor.precipitation_mm ?? '—'} mm</strong></div>
+              <div><Wind size={15}/><span>Wind</span><strong>{monitor.wind_speed_kmh ?? '—'} km/h</strong></div>
+              <div><span>RH</span><span>Humidity</span><strong>{monitor.humidity_pct ?? '—'}%</strong></div>
+            </div>
+            <time className="fs-api-time" dateTime={monitor.data_time}>{isoUtcLabel(monitor.data_time)}</time>
+          </div>}
+          <div className="fs-data-hint">Open-Meteo · model-derived</div>
+        </>}
+        {tab === 'forecast' && <>
+          <div className="fs-monitor-topline"><span>Hourly forecast</span><span className="fs-capsule">3 DAYS</span></div>
+          {forecastBusy && <div className="fs-compact-loading">Loading forecast…</div>}
+          {forecastError && <p className="fs-panel-message" role="status">{forecastError}</p>}
+          {forecast && hour && <div className="fs-forecast-content">
+            <div className="fs-forecast-summary">
+              <div><CloudSun size={26}/><strong>{toFahrenheit(hour.temperature_c)}</strong></div>
+              <span>{weatherLabel(hour.weather_code)}</span>
+            </div>
+            <div className="fs-forecast-rain"><Droplets size={15}/> Rain probability
+              <strong>{hour.precipitation_probability_pct ?? '—'}%</strong></div>
+            <div className="fs-forecast-rain"><Droplets size={15}/> Precipitation
+              <strong>{hour.precipitation_mm ?? '—'} mm</strong></div>
+            <time className="fs-forecast-date" dateTime={hour.time}>{isoUtcLabel(hour.time)}</time>
+            <input className="fs-time-slider" aria-label="Forecast hour" type="range" min={0}
+              max={Math.max(0, forecast.hours.length - 1)} step={1} value={forecastIndex}
+              onChange={event => { setPlaying(false); setForecastIndex(Number(event.target.value)); }}/>
+            <div className="fs-forecast-transport">
+              <button type="button" className="fs-play" onClick={() => setPlaying(value => !value)}
+                aria-label={playing ? 'Pause forecast' : 'Play forecast'}>
+                {playing ? <Pause size={16}/> : <Play size={16}/>}
+                {playing ? 'Pause' : 'Play'}
+              </button>
+              <span>{forecastIndex + 1} / {forecast.hours.length}</span>
+            </div>
+            <div className="fs-data-hint">Point forecast · not a flood prediction</div>
+          </div>}
+        </>}
+        {tab === 'archive' && <>
+          <div className="fs-archive-title">
+            <span>Saved layers <strong>{layers.length}</strong></span>
+            <Link to="/data" title="Open Data Library" aria-label="Manage saved datasets"><Database size={17}/></Link>
+          </div>
+          {!layers.length && <div className="fs-archive-empty">
+            <Layers3 size={23}/>
+            <span>No archived layers</span>
             <Link to="/data">Open Data Library</Link>
           </div>}
           {layers.map(layer => <div className="fs-layer-item fs-layer-item--v4" key={layer.id}>
             <span className="fs-layer-swatch fs-layer-swatch--user"/>
-            <div><strong title={layer.name}>{layer.name}</strong><small>{layer.features.toLocaleString()} features · Preview</small></div>
+            <div><strong title={layer.name}>{layer.name}</strong><small>{layer.features.toLocaleString()} features</small></div>
             <label className="fs-toggle" title={layer.visible ? 'Hide layer' : 'Show layer'}>
               <input type="checkbox" checked={layer.visible}
                 aria-label={`${layer.visible ? 'Hide' : 'Show'} ${layer.name}`}
                 onChange={event => {
                   setLayerError('');
                   void setLayerVisible(layer.id, event.target.checked)
-                    .catch(() => setLayerError('Could not save visibility.'));
+                    .catch(() => setLayerError('Unable to save layer selection.'));
                 }}/>
               <span/>
             </label>
           </div>)}
           {layerError && <p role="status" className="fs-panel-message">{layerError}</p>}
-        </> : <>
-          <div className="fs-section-label">RIVER REACH</div>
-          <select className="fs-select" value={reachId} aria-label="River reach"
-            onChange={event => setReachId(event.target.value)}>
-            <option value="">All reaches</option>
-            {reaches.map(item => <option key={item.reach_id} value={item.reach_id}>{item.reach_id}</option>)}
-          </select>
-          <div className="fs-reach-grid">
-            <div><span>Affected area</span><strong>{reach ? fmt(reach.area_ha, 2) : '—'}</strong><small>ha</small></div>
-            <div><span>Coverage</span><strong>{reach ? fmt(reach.coverage_pct, 1) : '—'}</strong><small>%</small></div>
-            <div><span>Buildings</span><strong>{reach ? fmt(reach.buildings_exposed) : '—'}</strong></div>
-            <div><span>Roads</span><strong>{reach ? fmt(reach.roads_exposed_km, 2) : '—'}</strong><small>km</small></div>
-          </div>
-          {reaches.length === 0 && <p className="fs-panel-message">No processed reaches.</p>}
         </>}
       </div>
-    </aside> : <button type="button" className="fs-reopen fs-reopen--v4" aria-label="Open layer panel"
+    </aside> : <button type="button" className="fs-reopen fs-reopen--v4" aria-label="Show map controls"
       onClick={() => setPanelOpen(true)}><ChevronRight size={19}/><Layers3 size={18}/></button>}
 
-    {basemapOpen && <div className="fs-map-popover fs-map-popover--rail fs-basemap-popover"
-      role="region" aria-label="Base layers">
+    {basemapOpen && <div role="region" className="fs-map-popover fs-map-popover--rail fs-basemap-popover fs-basemap-popover--v5"
+      aria-label="Basemap choices">
       <div className="fs-popover-heading"><strong>Base layers</strong>
-        <button type="button" aria-label="Close basemaps" onClick={() => setBasemapOpen(false)}><X size={17}/></button>
+        <button type="button" aria-label="Close basemap panel" onClick={() => setBasemapOpen(false)}><X size={18}/></button>
       </div>
-      {theme === 'dark' && <div className="fs-map-night-note">Night style enabled</div>}
-      {BASEMAPS.map(item => <button type="button" key={item.id}
-        className={`fs-basemap-option ${basemap === item.id ? 'selected' : ''}`}
-        aria-pressed={basemap === item.id}
-        onClick={() => { setBasemap(item.id); setBasemapOpen(false); }}>
-        <span className={`fs-basemap-thumbnail fs-basemap-thumbnail--${item.id}`} />
-        <span className="fs-basemap-text"><strong>{item.label}</strong><small>{item.detail}</small></span>
-        {basemap === item.id && <Check size={16} className="fs-basemap-check"/>}
-      </button>)}
-    </div>}
-
-    {weatherOpen && <div className="fs-map-popover fs-map-popover--rail fs-weather-popover--v4"
-      role="region" aria-label="Weather conditions">
-      <div className="fs-popover-heading"><strong>Weather</strong>
-        <button type="button" aria-label="Close weather" onClick={() => setWeatherOpen(false)}><X size={17}/></button>
+      {theme === 'dark' && <div className="fs-basemap-mode-label">Night mode uses muted Fiord cartography</div>}
+      <div className="fs-basemap-options">
+        {BASEMAPS.map(style => <button type="button" key={style.id} aria-pressed={basemap === style.id}
+          className={`fs-basemap-option fs-basemap-card ${basemap === style.id ? 'selected' : ''}`}
+          onClick={() => { setBasemap(style.id); setBasemapOpen(false); }}>
+          <span className={`fs-basemap-thumbnail fs-basemap-thumbnail--${style.category}`}/>
+          <span className="fs-basemap-text"><strong>{style.label}</strong><small>{style.description}</small></span>
+          {basemap === style.id && <Check size={17} className="fs-basemap-check"/>}
+        </button>)}
       </div>
-      <div className={`fs-weather-visual ${isRaining ? 'fs-weather-visual--wet' : ''}`}>
-        <div className="fs-weather-glow"/>
-        <WeatherIcon className="fs-weather-scene-icon" size={46} strokeWidth={1.45}/>
-        <span>{fahrenheit == null ? '—°F' : `${Math.round(fahrenheit)}°F`}</span>
-      </div>
-      <div className="fs-weather-facts">
-        <span>28.14° N, 85.32° E</span>
-        <span><Droplets size={14}/> {precipitation == null ? '—' : precipitation} mm precipitation</span>
-      </div>
-      {weather && <small className="fs-weather-time">{weather.time} UTC · Open-Meteo</small>}
-      <button type="button" className="fs-weather-load" disabled={weatherLoading}
-        onClick={() => void loadWeather()}><RefreshCw size={15}/>{weatherLoading ? 'Loading…' : 'Refresh weather'}</button>
-      {weatherError && <p className="fs-panel-message" role="status">{weatherError}</p>}
     </div>}
   </section>;
 }
