@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Check, CloudSun, Compass, Crosshair, Layers3, Minus, Mountain, Navigation2, Plus, Ruler, RotateCcw, X } from 'lucide-react';
 import { buildNepalWeatherFeatures, weatherLegend, type NepalWeather, type WeatherTab, type WeatherVariable, type WeatherView } from '../lib/nepal-weather';
 import { useWorkspace, type SavedLayer } from '../context/WorkspaceContext';
+import type { AdminRegion } from '../lib/admin';
 import { formatMeasure, lineLengthMeters, niceScale, polygonAreaSqMeters,
   segmentLengthMeters, type LngLatPair } from '../lib/geometry';
 
@@ -14,6 +15,7 @@ export type WeatherOverlay = {
   variable: WeatherVariable;
   view: WeatherView;
   index: number;
+  pointIds?: string[] | null;
 };
 
 const OSM_STYLE: maplibregl.StyleSpecification = {
@@ -47,22 +49,30 @@ const layerId = (id: string, suffix: string) => `${sourceId(id)}-${suffix}`;
 function addLayer(map: MapInstance, layer: SavedLayer, dark: boolean) {
   const source = sourceId(layer.id);
   const existing = map.getSource(source) as GeoJSONSource | undefined;
-  if (existing) { existing.setData(layer.geojson); return; }
-  map.addSource(source, { type: 'geojson', data: layer.geojson });
-  const color = dark ? '#f2b16d' : '#426ac0';
-  map.addLayer({ id: layerId(layer.id, 'fill'), type: 'fill', source,
+  if (existing) existing.setData(layer.geojson);
+  else map.addSource(source, { type: 'geojson', data: layer.geojson });
+  const color = dark ? '#f0b777' : '#426ac0';
+  if (!map.getLayer(layerId(layer.id, 'fill'))) map.addLayer({
+    id: layerId(layer.id, 'fill'), type: 'fill', source,
     filter: ['==', ['geometry-type'], 'Polygon'],
-    paint: { 'fill-color': color, 'fill-opacity': dark ? .25 : .22 } });
-  map.addLayer({ id: layerId(layer.id, 'outline'), type: 'line', source,
+    paint: { 'fill-color': color, 'fill-opacity': dark ? .29 : .24 }
+  });
+  if (!map.getLayer(layerId(layer.id, 'outline'))) map.addLayer({
+    id: layerId(layer.id, 'outline'), type: 'line', source,
     filter: ['==', ['geometry-type'], 'Polygon'],
-    paint: { 'line-color': color, 'line-width': 2.3 } });
-  map.addLayer({ id: layerId(layer.id, 'lines'), type: 'line', source,
+    paint: { 'line-color': color, 'line-width': 2.6 }
+  });
+  if (!map.getLayer(layerId(layer.id, 'lines'))) map.addLayer({
+    id: layerId(layer.id, 'lines'), type: 'line', source,
     filter: ['==', ['geometry-type'], 'LineString'],
-    paint: { 'line-color': color, 'line-width': 3 } });
-  map.addLayer({ id: layerId(layer.id, 'points'), type: 'circle', source,
+    paint: { 'line-color': color, 'line-width': 3 }
+  });
+  if (!map.getLayer(layerId(layer.id, 'points'))) map.addLayer({
+    id: layerId(layer.id, 'points'), type: 'circle', source,
     filter: ['==', ['geometry-type'], 'Point'],
     paint: { 'circle-radius': 6, 'circle-color': color,
-      'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } });
+      'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 }
+  });
 }
 function removeLayer(map: MapInstance, id: string) {
   for (const suffix of SUFFIXES) {
@@ -101,6 +111,7 @@ type Props = {
   basemap?: Basemap;
   layers?: SavedLayer[];
   weatherOverlay?: WeatherOverlay | null;
+  adminRegion?: AdminRegion | null;
   onOpenBasemaps?: () => void;
   onOpenWeather?: () => void;
   onMeasureStart?: () => void;
@@ -108,12 +119,17 @@ type Props = {
 
 export default function MapView({
   height = 440, fullBleed = false, basemap = 'osm', layers = [], weatherOverlay = null,
+  adminRegion = null,
   onOpenBasemaps, onOpenWeather, onMeasureStart
 }: Props) {
   const { theme } = useWorkspace();
   const mount = useRef<HTMLDivElement>(null);
   const map = useRef<MapInstance | null>(null);
   const weatherRef = useRef<WeatherOverlay | null>(weatherOverlay);
+  const regionRef = useRef<AdminRegion | null>(adminRegion);
+  const readyRef = useRef(false);
+  const regionSync = useRef<() => void>(() => {});
+  const lastRegionKey = useRef<string | null>(null);
   const weatherSync = useRef<() => void>(() => {});
   const activeLayers = useRef(layers);
   const darkRef = useRef(theme === 'dark');
@@ -136,11 +152,12 @@ export default function MapView({
   measureRef.current = { mode: measureMode, points, hover, drawing };
   activeLayers.current = layers;
   weatherRef.current = weatherOverlay;
+  regionRef.current = adminRegion;
   darkRef.current = theme === 'dark';
 
   const sync = () => {
     const instance = map.current;
-    if (!instance || !instance.isStyleLoaded()) return;
+    if (!instance || !readyRef.current) return;
     const selected = activeLayers.current.filter(item => item.visible);
     const nextIds = selected.map(item => item.id);
     for (const id of syncedIds.current) if (!nextIds.includes(id)) removeLayer(instance, id);
@@ -162,6 +179,11 @@ export default function MapView({
       return;
     }
     const features = buildNepalWeatherFeatures(overlay.data, overlay.mode, overlay.variable, overlay.index);
+    if (overlay.pointIds != null) {
+      const allowed = new Set(overlay.pointIds);
+      features.points.features = features.points.features.filter(feature =>
+        allowed.has(String(feature.properties?.id ?? '')));
+    }
     const ps = instance.getSource('fs-npl-point-source') as GeoJSONSource | undefined;
     const gs = instance.getSource('fs-npl-grid-source') as GeoJSONSource | undefined;
     if (ps) ps.setData(features.points);
@@ -216,6 +238,33 @@ export default function MapView({
   };
   weatherSync.current = syncWeather;
 
+  const syncRegion = () => {
+    const instance = map.current;
+    if (!instance || !readyRef.current) return;
+    const active = regionRef.current;
+    const sourceKey = 'fs-selected-admin';
+    if (!active) {
+      ['fs-admin-selected-outline', 'fs-admin-selected-fill'].forEach(id => {
+        if (instance.getLayer(id)) instance.removeLayer(id);
+      });
+      if (instance.getSource(sourceKey)) instance.removeSource(sourceKey);
+      return;
+    }
+    const existing = instance.getSource(sourceKey) as GeoJSONSource | undefined;
+    if (existing) existing.setData(active.boundary);
+    else instance.addSource(sourceKey, { type: 'geojson', data: active.boundary });
+    const color = darkRef.current ? '#ffc57e' : '#325cb4';
+    if (!instance.getLayer('fs-admin-selected-fill')) instance.addLayer({
+      id: 'fs-admin-selected-fill', source: sourceKey, type: 'fill',
+      paint: { 'fill-color': color, 'fill-opacity': 0.11 }
+    });
+    if (!instance.getLayer('fs-admin-selected-outline')) instance.addLayer({
+      id: 'fs-admin-selected-outline', source: sourceKey, type: 'line',
+      paint: { 'line-color': color, 'line-width': 3.5, 'line-opacity': 0.92 }
+    });
+  };
+  regionSync.current = syncRegion;
+
   const draw = () => {
     const instance = map.current;
     if (!instance || !instance.isStyleLoaded()) return;
@@ -241,10 +290,10 @@ export default function MapView({
     const instance = new maplibregl.Map({
       container: mount.current, center: [84.30, 28.55], zoom: 6.5,
       pitch: 0, maxPitch: 60, renderWorldCopies: false,
-      attributionControl: false, style: OSM_STYLE
+      attributionControl: false, style: theme === 'dark' ? NIGHT_STYLE : BASEMAPS[basemap]
     });
     map.current = instance;
-    styleKey.current = 'light:osm';
+    styleKey.current = theme === 'dark' ? 'dark:fiord' : `light:${basemap}`;
     instance.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
 
     function updatePosition() {
@@ -282,10 +331,18 @@ export default function MapView({
     });
     instance.on('mouseout', updatePosition);
     instance.on('style.load', () => {
+      readyRef.current = true;
       syncedIds.current = [];
       weatherSync.current();
       syncRef.current();
+      regionSync.current();
       drawnRef.current();
+    });
+    instance.on('idle', () => {
+      if (!readyRef.current) return;
+      if (activeLayers.current.some(layer => layer.visible && !instance.getLayer(layerId(layer.id, 'outline')))) {
+        syncRef.current();
+      }
     });
     instance.on('error', event => {
       const msg = String(event.error?.message ?? '');
@@ -375,6 +432,7 @@ export default function MapView({
     const key = theme === 'dark' ? 'dark:fiord' : `light:${basemap}`;
     if (key === styleKey.current) return;
     styleKey.current = key;
+    readyRef.current = false;
     setMapWarning('');
     instance.setStyle(theme === 'dark' ? NIGHT_STYLE : BASEMAPS[basemap]);
   }, [theme, basemap]);
@@ -392,6 +450,26 @@ export default function MapView({
     weatherSync.current();
   }, [weatherOverlay]);
 
+
+  useEffect(() => {
+    regionSync.current();
+    const instance = map.current;
+    if (!instance) return;
+    const key = adminRegion ? `${adminRegion.level}:${adminRegion.id}` : null;
+    if (lastRegionKey.current === key) return;
+    const hadRegion = lastRegionKey.current !== null;
+    lastRegionKey.current = key;
+    const bbox = adminRegion?.bbox;
+    if (bbox && bbox.every(Number.isFinite)) {
+      instance.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], {
+        padding: { top: 110, bottom: 100,
+          left: Math.min(340, Math.round(instance.getCanvas().clientWidth * .22)), right: 90 },
+        maxZoom: 13.8, duration: 550
+      });
+    } else if (hadRegion) {
+      instance.fitBounds(NEPAL, { padding: 85, duration: 520 });
+    }
+  }, [adminRegion]);
 
   const start = (mode: MeasureMode) => {
     setMeasureMode(mode); setPoints([]); setHover(null); setDrawing(true);

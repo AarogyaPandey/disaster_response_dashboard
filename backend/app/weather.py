@@ -205,5 +205,5 @@ async def national_weather(hours: int = Query(default=48, ge=12, le=72)) -> dict
         "samples": output,
         "display_grid": mask,
         "display_grid_method": "IDW interpolation of model-derived point samples; not native weather-model grid",
-        "mask_source": "Natural Earth generalized Nepal outline, visual reference only",
+        "mask_source": "Repository data/files Province boundaries (original user-provided dataset)",
     }

@@ -7,6 +7,9 @@ import { useWorkspace } from '../context/WorkspaceContext';
 import { fetchNepalWeather, siteValue, type NepalWeather,
   type WeatherVariable, type WeatherView, type WeatherTab } from '../lib/nepal-weather';
 import { isoUtcLabel } from '../lib/weather';
+import AdminFilters from '../components/AdminFilters';
+import { EMPTY_ADMIN_SELECTION, getActiveRegion, getAdminHierarchy, updateAdminSelection,
+  type AdminHierarchy, type AdminSelection, type AdminLevel, type AdminRegion } from '../lib/admin';
 
 const BASEMAPS: { id: Basemap; label: string; description: string }[] = [
   { id: 'osm', label: 'OpenStreetMap', description: 'Standard' },
@@ -31,6 +34,12 @@ export default function Explore() {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [reload, setReload] = useState(0);
+  const [hierarchy, setHierarchy] = useState<AdminHierarchy | null>(null);
+  const [filters, setFilters] = useState<AdminSelection>(EMPTY_ADMIN_SELECTION);
+  const [region, setRegion] = useState<AdminRegion | null>(null);
+  const [adminError, setAdminError] = useState('');
+  const [adminLoading, setAdminLoading] = useState(false);
+  const selected = useMemo(() => getActiveRegion(filters), [filters]);
 
   useEffect(() => {
     let active = true;
@@ -45,6 +54,44 @@ export default function Explore() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [reload]);
+
+  useEffect(() => {
+    let alive = true;
+    getAdminHierarchy().then(data => { if (alive) setHierarchy(data); })
+      .catch(() => { if (alive) setAdminError('Administrative files unavailable.'); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!selected) {
+      setRegion(null);
+      setAdminLoading(false);
+      setAdminError('');
+      return;
+    }
+    const controller = new AbortController();
+    setAdminLoading(true);
+    setAdminError('');
+    setRegion(null);
+    const query = new URLSearchParams({ level: selected.level, id: String(selected.id) });
+    fetch(`/api/admin/region?${query.toString()}`, { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error(`Region request failed (${response.status})`);
+        return await response.json() as AdminRegion;
+      })
+      .then(result => {
+        if (!controller.signal.aborted) setRegion(result);
+      }).catch(() => {
+        if (!controller.signal.aborted) setAdminError('Unable to load selected boundary.');
+      }).finally(() => {
+        if (!controller.signal.aborted) setAdminLoading(false);
+      });
+    return () => controller.abort();
+  }, [selected?.level, selected?.id]);
+
+  function selectArea(level: AdminLevel, id: number | null) {
+    setFilters(previous => updateAdminSelection(previous, level, id));
+  }
 
   useEffect(() => {
     if (tab !== 'forecast' || !playing || !national?.timestamps.length) return;
@@ -64,8 +111,9 @@ export default function Explore() {
 
   const overlay: WeatherOverlay | null = useMemo(() =>
     national && tab !== 'archive'
-      ? { data: national, mode: tab, variable, view, index }
-      : null, [national, tab, variable, view, index]);
+      ? { data: region ? { ...national, display_grid: region.grid } : national,
+          mode: tab, variable, view, index, pointIds: region?.point_ids ?? null }
+      : null, [national, tab, variable, view, index, region]);
 
   const values = useMemo(() => {
     if (!national || tab === 'archive') return [];
@@ -79,11 +127,15 @@ export default function Explore() {
   } : null;
   const unit = variable === 'temperature' ? '°F' : 'mm';
 
-  return <section className="fs-map-page fs-map-page--v5 fs-map-page--national" aria-label="Nepal weather and archive map">
+  return <section className="fs-map-page fs-map-page--v5 fs-map-page--national fs-map-page--v7" aria-label="Nepal weather and archive map">
     <MapView fullBleed basemap={basemap} layers={layers} weatherOverlay={overlay}
+      adminRegion={region}
       onOpenBasemaps={() => setBasemapOpen(value => !value)}
       onOpenWeather={() => { setTab('monitor'); setPanelOpen(true); setBasemapOpen(false); }}
       onMeasureStart={() => setBasemapOpen(false)} />
+    <AdminFilters hierarchy={hierarchy} selection={filters} onSelect={selectArea}
+      busy={adminLoading} error={adminError}
+      onExpandMobile={() => setPanelOpen(false)} />
 
     {panelOpen ? <aside className="fs-layer-panel fs-layer-panel--v5 fs-layer-panel--national" aria-label="National weather explorer">
       <div className="fs-panel-header fs-panel-header--v5 fs-national-panel-head">
@@ -159,8 +211,10 @@ export default function Explore() {
             </div>
           </div>}
           <div className="fs-national-data-note">
-            {view === 'grid' ? 'Interpolated from weather samples · not a native model raster' :
-              'Click a weather point for sampled values'}
+            {region && view === 'point' && region.point_ids.length === 0
+              ? 'No weather sample lies inside this area · Use Grid view'
+              : view === 'grid' ? 'Interpolated grid · not a native model raster'
+                : 'Click a weather point for sampled values'}
           </div>
         </>}
         {tab === 'archive' && <>

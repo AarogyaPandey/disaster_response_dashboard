@@ -73,9 +73,9 @@ async function deletePersisted(id: string): Promise<void> {
   } finally { db.close(); }
 }
 
+// Always open in light mode. Dark mode is an explicit, session-local choice.
 function initialTheme(): Theme {
-  try { return localStorage.getItem('floodscope-theme') === 'dark' ? 'dark' : 'light'; }
-  catch { return 'light'; }
+  return 'light';
 }
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
@@ -85,7 +85,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    try { localStorage.setItem('floodscope-theme', theme); } catch { /* private browsing */ }
   }, [theme]);
 
   useEffect(() => {
