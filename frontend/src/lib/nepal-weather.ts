@@ -64,7 +64,7 @@ function blendColor(a: string, b: string, t: number): string {
 function sampleColor(value: number | null, variable: WeatherVariable): string {
   if (value == null) return '#a9bac5';
   const stops: Array<[number, string]> = variable === 'temperature'
-    ? [[15,'#627bb7'],[35,'#6fafd6'],[50,'#8cc5ba'],[65,'#e0d69d'],[77,'#e9aa70'],[93,'#d66f58']]
+    ? [[15,'#365c9a'],[35,'#3e83b5'],[50,'#46a797'],[65,'#e2c55d'],[77,'#e28a45'],[93,'#c55256']]
     : [[0,'#b9cad2'],[.5,'#9ed6d5'],[2,'#62b3cc'],[4,'#427bb6'],[8,'#31549c'],[18,'#563f86']];
   if (value <= stops[0][0]) return stops[0][1];
   for (let i = 1; i < stops.length; i++) {
@@ -79,9 +79,9 @@ function sampleColor(value: number | null, variable: WeatherVariable): string {
 
 export function weatherLegend(variable: WeatherVariable): { label: string; color: string }[] {
   return variable === 'temperature' ? [
-    { label: '<30°F', color: '#627bb7' }, { label: '30–45', color: '#6fafd6' },
-    { label: '45–60', color: '#8cc5ba' }, { label: '60–70', color: '#e0d69d' },
-    { label: '70–80', color: '#e9aa70' }, { label: '80+', color: '#d66f58' }
+    { label: '<30°F', color: '#365c9a' }, { label: '30–45', color: '#3e83b5' },
+    { label: '45–60', color: '#46a797' }, { label: '60–70', color: '#e2c55d' },
+    { label: '70–80', color: '#e28a45' }, { label: '80+', color: '#c55256' }
   ] : [
     { label: 'Dry', color: '#b9cad2' }, { label: '<1', color: '#9ed6d5' },
     { label: '1–2.5', color: '#62b3cc' }, { label: '2.5–5', color: '#427bb6' },

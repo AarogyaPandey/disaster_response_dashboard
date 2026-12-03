@@ -173,3 +173,70 @@ test('searchable geographic drawer and forecast time slider update point and gri
     window.__floodscopeMap?.getLayoutProperty('fs-npl-point-circles','visibility')))
     .toBe('visible');
 });
+
+
+test('retrospective Flood panel displays model tiles, mapped footprint and real output metadata', async ({page}) => {
+  await mockServices(page);
+  const event = {
+    id:'bhotekoshi-2026', date:'2026-08-26', title:'Bhotekoshi–Trishuli 2026',
+    subtitle:'Retrospective susceptibility and mapped impact',model:'XGBoost',
+    crs:'EPSG:32645',resolution_m:30,
+    domain:'1.5 km corridor, HAND <= 150 m', bbox:[84.9,27.5,85.9,28.45],
+    model_metrics:{spatial_cv_pr_auc:.96315,spatial_cv_roc_auc:.982747,
+      spatial_cv_brier:.048365, validation:'Spatial held-out blocks'},
+    building_validation:{mapped_buildings_in_domain:11564,
+      polygon_buildings_used_for_overlap_validation:8337,
+      footprint_intersected_buildings:1384},
+    classes:[
+      {id:1,name:'Very low',color:'#4b94bd',range:'[0,.2)',area_km2:61.6608,n_cells:68512},
+      {id:2,name:'Low',color:'#5eaa99',range:'[.2,.4)',area_km2:2.0376,n_cells:2264},
+      {id:3,name:'Moderate',color:'#ebc35e',range:'[.4,.6)',area_km2:1.6506,n_cells:1834},
+      {id:4,name:'High',color:'#dd8b4f',range:'[.6,.8)',area_km2:1.8819,n_cells:2091},
+      {id:5,name:'Very high',color:'#b65356',range:'[.8,1]',area_km2:18.3528,n_cells:20392}
+    ],
+    layers:{
+      susceptibility:{label:'Susceptibility',type:'raster_xyz',url_template:'/api/flood/tiles/{z}/{x}/{y}.png'},
+      footprint:{label:'Mapped footprint',type:'geojson',url:'/api/flood/footprint'}
+    },
+    source:{repository:'AarogyaPandey/bhotekoshi-2026-flash-flood-ml',
+      commit:'d6a1f66bef1e885a2c210d888e12c47d879051c5',root:'updated_code_block'},
+    method_note:'Research only'
+  };
+  await page.route('**/api/flood/event', route => route.fulfill({
+    status:200, contentType:'application/json', body:JSON.stringify(event)
+  }));
+  await page.route('**/api/flood/footprint', route => route.fulfill({
+    status:200, contentType:'application/json',body:JSON.stringify(polyCollection)
+  }));
+  const blankPNG=Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Yjt0a8AAAAASUVORK5CYII=', 'base64');
+  await page.route('**/api/flood/tiles/**', route => route.fulfill({
+    status:200,contentType:'image/png',body:blankPNG
+  }));
+  const errors=[];
+  page.on('pageerror', error=>errors.push(error.message));
+  await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
+  await page.getByRole('tab',{name:'FLOOD'}).click();
+  await expect(page.getByText('Bhotekoshi–Trishuli 2026')).toBeVisible();
+  await expect(page.getByText('0.963')).toBeVisible();
+  await expect(page.getByText('1,384')).toBeVisible();
+  await expect.poll(()=>hasLayer(page,'fs-flood-classes'),{timeout:12000}).toBe(true);
+  await expect.poll(()=>hasLayer(page,'fs-historical-footprint-line')).toBe(true);
+  await page.getByRole('checkbox',{name:'Show model susceptibility'}).uncheck();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
+    .toBe('none');
+  await page.getByRole('checkbox',{name:'Show model susceptibility'}).check();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
+    .toBe('visible');
+  await page.getByRole('button',{name:'Switch to dark mode'}).click();
+  expect(await hasLayer(page,'fs-flood-classes')).toBe(true);
+  expect(await hasLayer(page,'fs-historical-footprint-line')).toBe(true);
+  await page.getByRole('tab',{name:'MONITOR'}).click();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
+    .toBe('none');
+  await page.screenshot({path:'test-results/flood-view-v9.png',fullPage:true});
+  expect(errors).toEqual([]);
+});

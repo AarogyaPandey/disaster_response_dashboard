@@ -5,6 +5,7 @@ import { Check, CloudSun, Compass, Crosshair, Layers3, Minus, Mountain, Navigati
 import { weatherLegend, type WeatherVariable, type WeatherView } from '../lib/nepal-weather';
 import { useWorkspace, type SavedLayer } from '../context/WorkspaceContext';
 import type { AdminRegion } from '../lib/admin';
+import type { FloodDisplay } from '../lib/flood';
 import { formatMeasure, lineLengthMeters, niceScale, polygonAreaSqMeters,
   segmentLengthMeters, type LngLatPair } from '../lib/geometry';
 
@@ -110,6 +111,7 @@ type Props = {
   weatherOverlay?: WeatherOverlay | null;
   nationalBoundaries?: NationalBoundaries | null;
   adminRegion?: AdminRegion | null;
+  floodDisplay?: FloodDisplay | null;
   onOpenBasemaps?: () => void;
   onOpenWeather?: () => void;
   onMeasureStart?: () => void;
@@ -117,13 +119,16 @@ type Props = {
 
 export default function MapView({
   height = 440, fullBleed = false, basemap = 'osm', layers = [], weatherOverlay = null,
-  adminRegion = null, nationalBoundaries = null,
+  adminRegion = null, nationalBoundaries = null, floodDisplay = null,
   onOpenBasemaps, onOpenWeather, onMeasureStart
 }: Props) {
   const { theme } = useWorkspace();
   const mount = useRef<HTMLDivElement>(null);
   const map = useRef<MapInstance | null>(null);
   const weatherRef = useRef<WeatherOverlay | null>(weatherOverlay);
+  const floodRef = useRef<FloodDisplay | null>(floodDisplay);
+  const floodSync = useRef<() => void>(() => {});
+  const wasFloodActive = useRef(false);
   const regionRef = useRef<AdminRegion | null>(adminRegion);
   const nationalRef = useRef<NationalBoundaries | null>(nationalBoundaries);
   const baseRef = useRef({ theme, basemap });
@@ -156,6 +161,7 @@ export default function MapView({
   measureRef.current = { mode: measureMode, points, hover, drawing };
   activeLayers.current = layers;
   weatherRef.current = weatherOverlay;
+  floodRef.current = floodDisplay;
   regionRef.current = adminRegion;
   nationalRef.current = nationalBoundaries;
   baseRef.current = { theme, basemap };
@@ -237,6 +243,51 @@ export default function MapView({
   };
   syncRef.current = sync;
 
+  const syncFlood = () => {
+    const instance = map.current;
+    if (!instance || !readyRef.current) return;
+    const layer = floodRef.current;
+    const source = 'fs-flood-classes-source';
+    const raster = 'fs-flood-classes';
+    const extentSource = 'fs-historical-footprint-source';
+    const extentFill = 'fs-historical-footprint-fill';
+    const extentLine = 'fs-historical-footprint-line';
+    if (layer?.active && layer.showModel) {
+      if (!instance.getSource(source)) instance.addSource(source, {
+        type: 'raster', tiles: ['/api/flood/tiles/{z}/{x}/{y}.png'],
+        tileSize: 256, maxzoom: 19,
+        attribution: '2026 Bhotekoshi–Trishuli research · XGBoost; not a flood forecast'
+      });
+      if (!instance.getLayer(raster)) {
+        const before = instance.getLayer('fs-province-lines') ? 'fs-province-lines' : undefined;
+        instance.addLayer({ id: raster, type: 'raster', source,
+          paint: { 'raster-opacity': .96, 'raster-resampling': 'nearest' } }, before);
+      }
+    }
+    if (instance.getLayer(raster)) {
+      instance.setLayoutProperty(raster, 'visibility',
+        layer?.active && layer.showModel ? 'visible' : 'none');
+    }
+    if (layer?.active && layer.footprint) {
+      const existing = instance.getSource(extentSource) as GeoJSONSource | undefined;
+      if (existing) existing.setData(layer.footprint);
+      else instance.addSource(extentSource,{type:'geojson',data:layer.footprint});
+      if (!instance.getLayer(extentFill)) instance.addLayer({
+        id:extentFill,type:'fill',source:extentSource,
+        paint:{'fill-color':'#167cbb','fill-opacity':.17}
+      });
+      if (!instance.getLayer(extentLine)) instance.addLayer({
+        id:extentLine,type:'line',source:extentSource,
+        paint:{'line-color':'#116998','line-width':2.3,'line-opacity':.95}
+      });
+    }
+    for (const id of [extentFill, extentLine]) {
+      if (instance.getLayer(id)) instance.setLayoutProperty(id,'visibility',
+        layer?.active && layer.showFootprint && !!layer.footprint ? 'visible' : 'none');
+    }
+  };
+  floodSync.current = syncFlood;
+
   const syncWeather = () => {
     const instance = map.current;
     if (!instance || !readyRef.current) return;
@@ -261,7 +312,7 @@ export default function MapView({
         id: 'fs-npl-grid-fill', type: 'fill', source: 'fs-npl-grid-source',
         paint: {
           'fill-color': ['get', 'color'],
-          'fill-opacity': 0.73,
+          'fill-opacity': 0.89,
           'fill-antialias': true
         }
       });
@@ -297,6 +348,7 @@ export default function MapView({
         }
       });
     }
+    instance.setPaintProperty('fs-npl-grid-fill','fill-opacity',darkRef.current ? .84 : .89);
     const isGrid = overlay.view === 'grid';
     instance.setLayoutProperty('fs-npl-grid-fill', 'visibility', isGrid ? 'visible' : 'none');
     instance.setLayoutProperty('fs-npl-point-circles', 'visibility', isGrid ? 'none' : 'visible');
@@ -397,6 +449,7 @@ export default function MapView({
       nationalSyncRef.current();
       weatherSync.current();
       syncRef.current();
+      floodSync.current();
       regionSync.current();
       drawnRef.current();
       if (!initialFitDone.current) {
@@ -442,6 +495,29 @@ export default function MapView({
         if (measureRef.current.drawing) {
           setPoints(previous => [...previous, [event.lngLat.lng, event.lngLat.lat]]);
         }
+        return;
+      }
+      const study = floodRef.current;
+      if (study?.active && study.showModel && instance.getLayer('fs-flood-classes')) {
+        const {lng,lat} = event.lngLat;
+        void fetch(`/api/flood/identify?lon=${lng.toFixed(7)}&lat=${lat.toFixed(7)}`)
+          .then(response => response.ok ? response.json() as Promise<{
+            within_model_domain: boolean; label?: string; probability_band?: string;
+          }> : null)
+          .then(result => {
+            if (!result?.within_model_domain || !floodRef.current?.active) return;
+            const root=document.createElement('div');
+            root.className='fs-popup-content';
+            const title=document.createElement('strong');
+            title.textContent='2026 flood susceptibility';
+            const detail=document.createElement('span');
+            detail.textContent=`${result.label ?? 'Unknown'} · modeled category`;
+            const note=document.createElement('span');
+            note.textContent=`Class range ${result.probability_band ?? '—'} · 30 m grid`;
+            root.append(title,detail,note);
+            new maplibregl.Popup({maxWidth:'265px',closeOnClick:true})
+              .setLngLat([lng,lat]).setDOMContent(root).addTo(instance);
+          }).catch(() => { /* do not interrupt the map when a tile query fails */ });
         return;
       }
       const weatherPick = weatherRef.current;
@@ -522,6 +598,8 @@ export default function MapView({
   useEffect(() => {
     baseSyncRef.current();
     syncRef.current(); // update user-layer colors without removing its data
+    weatherSync.current();
+    floodSync.current();
   }, [theme, basemap]);
 
   useEffect(() => {
@@ -540,6 +618,25 @@ export default function MapView({
   useEffect(() => {
     weatherSync.current();
   }, [weatherOverlay]);
+
+  useEffect(() => {
+    floodSync.current();
+    const instance = map.current;
+    const active = !!floodDisplay?.active;
+    if (!instance || !readyRef.current) return;
+    if (active && !wasFloodActive.current && floodDisplay?.bounds && !adminRegion) {
+      const [west,south,east,north] = floodDisplay.bounds;
+      instance.fitBounds([[west,south],[east,north]], {
+        padding: {left:Math.min(365,Math.round(instance.getCanvas().clientWidth*.24)),
+          right:100,top:100,bottom:120},
+        maxZoom:11.2,duration:600
+      });
+    } else if (!active && wasFloodActive.current && !adminRegion) {
+      instance.fitBounds(NEPAL,{padding:80,duration:500});
+    }
+    wasFloodActive.current=active;
+  }, [floodDisplay, adminRegion]);
+
 
 
   useEffect(() => {

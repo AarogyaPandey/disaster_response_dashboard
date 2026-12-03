@@ -14,6 +14,7 @@ import './map-v5.css';
 import './map-v6.css';
 import './map-v7.css';
 import './map-v8.css';
+import './map-v9.css';
 import { WorkspaceProvider } from './context/WorkspaceContext';
 
 createRoot(document.getElementById('root')!).render(

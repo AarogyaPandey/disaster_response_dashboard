@@ -20,9 +20,10 @@ router = APIRouter(prefix="/api/weather", tags=["weather"])
 Mode = Literal["monitor", "forecast"]
 Variable = Literal["temperature", "precipitation"]
 
+# Saturated, altitude-readable cold-to-warm ramp; six perceptual stages.
 TEMPERATURE_STOPS = [
-    (15, "#627bb7"), (35, "#6fafd6"), (50, "#8cc5ba"),
-    (65, "#e0d69d"), (77, "#e9aa70"), (93, "#d66f58")
+    (15, "#365c9a"), (35, "#3e83b5"), (50, "#46a797"),
+    (65, "#e2c55d"), (77, "#e28a45"), (93, "#c55256")
 ]
 PRECIPITATION_STOPS = [
     (0, "#b9cad2"), (.5, "#9ed6d5"), (2, "#62b3cc"),
