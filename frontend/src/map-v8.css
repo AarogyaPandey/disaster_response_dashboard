@@ -86,3 +86,11 @@ html[data-theme="dark"] .fs-map-page--v8 .fs-geo-filter-fields {
   .fs-map-page--v8 .fs-geo-filter-fields {grid-template-columns:1fr;max-height:55vh;overflow-y:auto;}
   .fs-map-page--v8 .fs-geo-filter-fields .fs-admin-dropdown {position:relative;top:4px;right:auto;left:auto;width:100%;max-width:100%;}
 }
+
+/* Photo-map thumbnail, without requesting external imagery inside the selector. */
+.fs-basemap-thumbnail--satellite {
+  background-color:#637a60;
+  background-image:
+    linear-gradient(117deg,transparent 33%,#aac2b5a8 34% 40%,transparent 41%),
+    linear-gradient(40deg,#344d3d 0 26%,#83916c 26% 33%,#455e4d 33% 68%,#96a795 68% 100%);
+}

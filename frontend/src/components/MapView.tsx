@@ -360,7 +360,7 @@ export default function MapView({
     });
     map.current = instance;
     // Development-only browser diagnostics for real MapLibre regression tests.
-    if (import.meta.env.DEV) {
+    if ((window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       (window as unknown as { __floodscopeMap?: MapInstance }).__floodscopeMap = instance;
     }
     instance.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
@@ -486,7 +486,7 @@ export default function MapView({
     return () => {
       resize.disconnect();
       map.current = null;
-      if (import.meta.env.DEV) {
+      if ((window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
         delete (window as unknown as { __floodscopeMap?: MapInstance }).__floodscopeMap;
       }
       instance.remove();
