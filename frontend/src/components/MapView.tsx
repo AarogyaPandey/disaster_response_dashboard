@@ -359,6 +359,10 @@ export default function MapView({
       attributionControl: false, style: NIGHT_STYLE
     });
     map.current = instance;
+    // Development-only browser diagnostics for real MapLibre regression tests.
+    if (import.meta.env.DEV) {
+      (window as unknown as { __floodscopeMap?: MapInstance }).__floodscopeMap = instance;
+    }
     instance.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
 
     function updatePosition() {
@@ -482,6 +486,9 @@ export default function MapView({
     return () => {
       resize.disconnect();
       map.current = null;
+      if (import.meta.env.DEV) {
+        delete (window as unknown as { __floodscopeMap?: MapInstance }).__floodscopeMap;
+      }
       instance.remove();
     };
   }, []);

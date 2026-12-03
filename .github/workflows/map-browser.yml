@@ -1,0 +1,60 @@
+name: Map browser regression
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/map-browser.yml'
+  pull_request:
+    branches: [develop, master]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/map-browser.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend
+        run: npm ci
+        working-directory: frontend
+      - name: Install Playwright without changing lockfile
+        run: npm install --no-save --package-lock=false @playwright/test@1.56.1
+        working-directory: frontend
+      - name: Install Chromium and dependencies
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Start local frontend
+        run: |
+          npm run dev -- --host 127.0.0.1 > /tmp/floodscope-vite.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/floodscope-vite.log
+          exit 1
+        working-directory: frontend
+      - name: Run MapLibre browser regressions
+        run: npx playwright test e2e/map.spec.cjs --reporter=list --workers=1
+        working-directory: frontend
+      - name: Upload regression screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: floodscope-map-browser
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
