@@ -73,6 +73,7 @@ export default function MapView({
   const [warning, setWarning] = useState(false);
   const [position, setPosition] = useState({ lat: 28.06, lng: 85.33, zoom: 9 });
   const lastStatusRef = useRef(0);
+  const lastVisibleRef = useRef<string[]>([]);
 
   const sync = useCallback(() => {
     const map = mapRef.current;
@@ -156,6 +157,39 @@ export default function MapView({
     layersRef.current = layers;
     sync();
   }, [layers, sync]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const shown = layers.filter(layer => layer.visible);
+    const justShown = shown.filter(layer => !lastVisibleRef.current.includes(layer.id));
+    lastVisibleRef.current = shown.map(layer => layer.id);
+    if (!map || justShown.length === 0) return;
+
+    const bounds = new maplibregl.LngLatBounds();
+    const scan = (coordinates: unknown): void => {
+      if (!Array.isArray(coordinates)) return;
+      if (typeof coordinates[0] === 'number' && typeof coordinates[1] === 'number') {
+        const [lng, lat] = coordinates;
+        if (Number.isFinite(lng) && Number.isFinite(lat) &&
+          lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90) bounds.extend([lng, lat]);
+      } else coordinates.forEach(scan);
+    };
+    for (const layer of justShown) {
+      for (const feature of layer.geojson.features) {
+        const geometry = feature.geometry;
+        if (!geometry) continue;
+        if ('coordinates' in geometry) scan(geometry.coordinates);
+        else if ('geometries' in geometry) {
+          geometry.geometries.forEach(part => {
+            if ('coordinates' in part) scan(part.coordinates);
+          });
+        }
+      }
+    }
+    if (!bounds.isEmpty()) {
+      map.fitBounds(bounds, { padding: 85, maxZoom: 14, duration: 550 });
+    }
+  }, [layers]);
 
   useEffect(() => {
     const map = mapRef.current;

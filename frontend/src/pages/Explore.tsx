@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BarChart3, Check, ChevronDown, ChevronLeft, ChevronRight, CloudRain,
+import { BarChart3, Check, ChevronLeft, ChevronRight, CloudRain,
   CloudSun, Database, Droplets, Layers3, MapPinned, RefreshCw, X } from 'lucide-react';
 import MapView, { type Basemap } from '../components/MapView';
 import { fmt, getJSON, type Reach } from '../lib/api';
@@ -54,6 +54,10 @@ export default function Explore() {
     ? null : (weather.temperature_2m * 9 / 5 + 32);
   const precipitation = weather?.precipitation ?? null;
   const isRaining = precipitation !== null && precipitation > 0;
+  useEffect(() => {
+    if (weatherOpen && weather == null) void loadWeather();
+  }, [weatherOpen]);
+
   const WeatherIcon = isRaining ? CloudRain : CloudSun;
 
   return <section className="fs-map-page fs-map-page--v4" aria-label="FloodScope map workspace">
