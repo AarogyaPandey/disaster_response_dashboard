@@ -259,7 +259,13 @@ export default function MapView({
         latitude: center.lat, longitude: center.lng }));
     }
     instance.on('load', () => {
-      instance.fitBounds(NEPAL, { padding: { top: 65, bottom: 85, left: 345, right: 85 }, duration: 0 });
+      const width = instance.getCanvas().clientWidth;
+      instance.fitBounds(NEPAL, {
+        padding: { top: 65, bottom: 85,
+          left: Math.min(345, Math.round(width * 0.22)),
+          right: Math.min(85, Math.round(width * 0.09)) },
+        duration: 0
+      });
       updatePosition();
     });
     instance.on('moveend', updatePosition);
@@ -412,7 +418,15 @@ export default function MapView({
         onClick={() => { if (measureMode) closeMeasure(); else { onMeasureStart?.(); start('distance'); } }}><Ruler size={19}/></button>
       <span className="fs-tool-divider"/>
       <button type="button" title="Zoom to study extent" aria-label="Zoom to study extent"
-        onClick={() => map.current?.fitBounds(NEPAL, { padding: { top: 65, bottom: 85, left: 345, right: 85 }, duration: 500 })}><Crosshair size={19}/></button>
+        onClick={() => {
+          const instance = map.current;
+          if (!instance) return;
+          const width = instance.getCanvas().clientWidth;
+          instance.fitBounds(NEPAL, { padding: {
+            top: 65, bottom: 85, left: Math.min(345, Math.round(width * 0.22)),
+            right: Math.min(85, Math.round(width * 0.09))
+          }, duration: 500 });
+        }}><Crosshair size={19}/></button>
       <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => map.current?.zoomIn()}><Plus size={19}/></button>
       <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => map.current?.zoomOut()}><Minus size={19}/></button>
       <span className="fs-tool-divider"/>

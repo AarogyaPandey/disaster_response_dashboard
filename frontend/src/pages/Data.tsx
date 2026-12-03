@@ -27,7 +27,7 @@ function geographicGeoJSON(source: unknown, selected: UploadSource): GeoJSON.Fea
     return value.length > 0 && value.every(coordsValid);
   };
   const geometriesValid = (geo: GeoJSON.Geometry | null): boolean => {
-    if (!geo) return false;
+    if (!geo || !GEO_TYPES.has(geo.type)) return false;
     if (geo.type === 'GeometryCollection') return geo.geometries.every(geometriesValid);
     return coordsValid(geo.coordinates);
   };
@@ -76,7 +76,9 @@ export default function Data() {
         try { parsed = await response.json(); }
         catch { throw new Error('Unable to decode server response. Is FastAPI running?'); }
         if (!response.ok) throw new Error(parsed.detail || 'Shapefile import failed.');
-        collection = validateGeoJSON(parsed.preview);
+        const normalized = geographicGeoJSON(parsed.preview, 'EPSG:4326');
+        if (!normalized) throw new Error('Server returned invalid WGS 84 geometry.');
+        collection = normalized;
       } else throw new Error('Supported formats: .geojson, .json, or zipped shapefile.');
       await addLayer({
         name: file.name, features: collection.features.length,
