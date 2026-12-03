@@ -40,7 +40,30 @@ uvicorn backend.app.main:app --reload --port 8000
 
 API documentation: http://localhost:8000/docs
 
-### 3. R statistical analysis (course requirement)
+### 3. Coverage-aware reach source preparation (Python)
+
+**Do not run the R exposure analysis before the mandatory sources pass QC.**
+
+```bash
+# Reports the missing pieces and source-validation issues (exit status 2 if not ready)
+python -m analysis.python.pipeline status
+
+# Download the TWO independent UNOSAT official source archives
+python -m analysis.python.pipeline unosat --download
+
+# When the manually QA-reviewed, connected main river line is available:
+python -m analysis.python.pipeline reaches --centerline /path/to/main_river.geojson \
+  --upstream-lon YOUR_VERIFIED_LONGITUDE --upstream-lat YOUR_VERIFIED_LATITUDE
+```
+
+The river geometry needs a verified coordinate source and approved downstream
+orientation. The Practical ML chainage/elevation CSV cannot substitute for
+a georeferenced line. Date-stamped pre-event OSM buildings/roads and their
+`osm_source_manifest.json` are also mandatory. See
+[Phase 2 preparation](docs/REACH_EXPOSURE_PHASE2.md), including official
+UNOSAT source downloads and manual review requirements.
+
+### 4. R statistical analysis (course requirement)
 
 ```r
 install.packages(c('sf', 'dplyr', 'jsonlite', 'shiny', 'leaflet', 'ggplot2'))
@@ -55,7 +78,7 @@ Rscript -e 'shiny::runApp("analysis/shiny")'
 
 The analysis intentionally fails with a readable list of missing datasets until input data are supplied. It writes `data/processed/reach_statistics.geojson` and `reach_statistics.csv` only after performing the spatial calculations. The web API loads the GeoJSON dynamically.
 
-### 4. Tests
+### 5. Tests
 
 ```bash
 pip install pytest
@@ -69,6 +92,7 @@ cd frontend && npm run build
 frontend/              React interface, MapLibre, analytics
 backend/app/           FastAPI geospatial and weather endpoints
 analysis/R/            Authoritative R spatial-statistics scripts
+analysis/python/       UNOSAT import, river segmentation, source QA
 analysis/shiny/        R Shiny research explorer
  data/raw/             Immutable raw sources (gitignored)
  data/processed/       Reproducible outputs (gitignored)
@@ -84,7 +108,7 @@ The historical model map is **not** a forecast, hydraulic inundation/depth resul
 
 ## What still needs real data?
 
-`impact.geojson`, `coverage.geojson`, `reaches.geojson`, `buildings.geojson`, `roads.geojson`. Source catalogues have been identified; feature schema and coverage must be verified against downloads before scientific metrics are reported. A reach segmentation and QA workflow must also be implemented for the real centreline. See [data contract](docs/DATA_CONTRACT.md).
+`impact.geojson`, `coverage.geojson`, `reaches.geojson`, `buildings.geojson`, `roads.geojson`. Source catalogues have been identified; feature schema and coverage must be verified against downloads before scientific metrics are reported. A reproducible segmentation and QA workflow is now provided, but requires an independently QA-reviewed georeferenced centreline. See [data contract](docs/DATA_CONTRACT.md).
 
 ## Source references
 
