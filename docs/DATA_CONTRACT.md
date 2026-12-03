@@ -72,3 +72,7 @@ automated scientific validation.
 
 A provisional geospatial source and QA overview is in
 `docs/REACH_EXPOSURE_PHASE2.md`.
+
+## Recently supplied shapefiles (separate from the mandatory R schema)
+
+The committed `data/building_and_river/river_main_rasuwagadhi_galchhi.shp` is a single valid projected 3D line in EPSG:32645, approximately 81.509 km long. It can generate 17 **draft** chainage reaches, requiring manual review. The `observed_building_status.shp` contains 11,564 3D **points**, not polygon footprints: each has `status`, `source_geo`, susceptibility classifications and a unique ID. It is a research/validation point inventory and cannot directly replace `buildings.geojson` (pre-event polygon source) in the formal R exposure contract. See `docs/PROVIDED_SOURCE_ASSET_AUDIT.md` for counts and source-geometry confounding caution.

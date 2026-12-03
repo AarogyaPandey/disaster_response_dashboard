@@ -45,20 +45,22 @@ API documentation: http://localhost:8000/docs
 **Do not run the R exposure analysis before the mandatory sources pass QC.**
 
 ```bash
-# Reports the missing pieces and source-validation issues (exit status 2 if not ready)
+# Validate your newly added river and observed-status point shapefiles
+python -m analysis.python.pipeline project-assets
+
+# Generate draft 5-km reach polygons from the actual river centreline
+python -m analysis.python.pipeline project-assets --generate-reaches
+
+# Reports remaining mandatory sources and manual QA blockers (exit code 2 if not ready)
 python -m analysis.python.pipeline status
 
 # Download the TWO independent UNOSAT official source archives
 python -m analysis.python.pipeline unosat --download
 
-# When the manually QA-reviewed, connected main river line is available:
-python -m analysis.python.pipeline reaches --centerline /path/to/main_river.geojson \
-  --upstream-lon YOUR_VERIFIED_LONGITUDE --upstream-lat YOUR_VERIFIED_LATITUDE
+# If using a different line, the separate `reaches` command still accepts its path.
 ```
 
-The river geometry needs a verified coordinate source and approved downstream
-orientation. The Practical ML chainage/elevation CSV cannot substitute for
-a georeferenced line. Date-stamped pre-event OSM buildings/roads and their
+The committed `building_and_river` centreline is now the initial georeferenced source, but manual approval of the 17 draft reach boundaries is still required. The accompanying `observed_building_status` data contains points, not polygon footprints, and does not establish pre-event asset history. Date-stamped pre-event OSM buildings/roads and their
 `osm_source_manifest.json` are also mandatory. See
 [Phase 2 preparation](docs/REACH_EXPOSURE_PHASE2.md), including official
 UNOSAT source downloads and manual review requirements.
@@ -108,7 +110,7 @@ The historical model map is **not** a forecast, hydraulic inundation/depth resul
 
 ## What still needs real data?
 
-`impact.geojson`, `coverage.geojson`, `reaches.geojson`, `buildings.geojson`, `roads.geojson`. Source catalogues have been identified; feature schema and coverage must be verified against downloads before scientific metrics are reported. A reproducible segmentation and QA workflow is now provided, but requires an independently QA-reviewed georeferenced centreline. See [data contract](docs/DATA_CONTRACT.md).
+`impact.geojson`, `coverage.geojson`, `reaches.geojson`, `buildings.geojson`, `roads.geojson`. Source catalogues have been identified; feature schema and coverage must be verified against downloads before scientific metrics are reported. The main georeferenced centreline is now available; the resulting 17 draft reaches still require manual GIS approval. The uploaded building points do not replace a dated pre-event polygon/road baseline. See [data contract](docs/DATA_CONTRACT.md).
 
 ## Source references
 
@@ -120,3 +122,7 @@ The historical model map is **not** a forecast, hydraulic inundation/depth resul
 ## GitHub contribution workflow
 
 Work in `develop`; merge to protected `master` only after quality checks and review. Avoid committing data files or publishing sensitive assessments without provenance/licensing checks.
+
+## Inspected source layers
+
+The user-supplied `data/building_and_river/` folder contains a single ~81.509 km EPSG:32645 3D river centreline and 11,564 EPSG:4326 PointZ observed-building-status features. These can be audited via `python -m analysis.python.pipeline project-assets`; see [source-asset audit](docs/PROVIDED_SOURCE_ASSET_AUDIT.md). The status point layer is not a footprint polygon or a pre-event OSM asset inventory.

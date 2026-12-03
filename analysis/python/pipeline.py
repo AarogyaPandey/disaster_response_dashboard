@@ -1,6 +1,8 @@
 """FloodScope source preparation command line.
 
 Examples:
+  python -m analysis.python.pipeline project-assets
+  python -m analysis.python.pipeline project-assets --generate-reaches
   python -m analysis.python.pipeline status
   python -m analysis.python.pipeline unosat --download
   python -m analysis.python.pipeline unosat --impact-zip a.zip --coverage-zip b.zip
@@ -18,6 +20,7 @@ import sys
 from .contracts import RAW, InputError
 from .preflight import audit_sources
 from .reaches import prepare_reaches
+from .project_assets import DATA, validate_repository_assets, prepare_repository_reaches
 from .unosat import URLS, download_zip, prepare_unosat
 
 
@@ -46,12 +49,29 @@ def main(argv: list[str] | None = None) -> int:
     reaches.add_argument("--source-dir",type=Path,default=RAW)
     reaches.add_argument("--force",action="store_true")
 
+    assets = commands.add_parser("project-assets",
+        help="Inspect the committed river and building-status shapefiles")
+    assets.add_argument("--source-dir",type=Path,default=DATA)
+    assets.add_argument("--output-dir",type=Path,default=RAW)
+    assets.add_argument("--generate-reaches",action="store_true",
+        help="Generate draft 5-km reach polygons (manual QA still required)")
+    assets.add_argument("--force",action="store_true",
+        help="Explicitly overwrite earlier draft reaches after checking source changes")
+
     args = parser.parse_args(argv)
     try:
         if args.command == "status":
             result = audit_sources(args.source_dir)
             print(json.dumps(result,indent=2))
             return 0 if result["ready_for_exposure_statistics"] else 2
+        if args.command == "project-assets":
+            result = validate_repository_assets(args.source_dir)
+            if args.generate_reaches:
+                result["draft_reach_generation"] = prepare_repository_reaches(
+                    folder=args.source_dir,output_dir=args.output_dir,overwrite=args.force
+                )
+            print(json.dumps(result,indent=2))
+            return 0
         if args.command == "unosat":
             if args.download:
                 if args.impact_zip or args.coverage_zip:

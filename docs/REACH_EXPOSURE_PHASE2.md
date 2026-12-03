@@ -19,10 +19,10 @@ forecast information and must never be used to construct event impact labels.
 | Historical HOT mapped extent | Already copied under `data/ml_2026/`, from frozen Practical ML repo | Research context only, not a substitute for independent UNOSAT impact + coverage |
 | UNOSAT observed mudflow/rockflow extent | Official dataset published 2026-08-28 | Official ZIP URL identified; requires download and geometry validation |
 | UNOSAT independently **analysed area** | Separately published resource, distinct from large rectangular AOI map frame | Official ZIP URL identified; requires download and geometry validation |
-| Bhotekoshi/Trishuli river centreline | Upstream ML repo contains chainage and elevation CSVs **without geographic coordinates** | QA-reviewed connected line still required |
-| Building footprints | HOT validation subset exists in Practical ML repo | Cannot assume historical/pre-event OSM snapshot; choose a documented pre-event OSM baseline |
+| Bhotekoshi/Trishuli river centreline | **User supplied** `data/building_and_river/river_main_rasuwagadhi_galchhi.shp`, EPSG:32645, approximately 81.509 km, one connected 3D line | Source ready for draft 17-reach segmentation; manual GIS boundary review required |
+| Building footprints | **User supplied** `observed_building_status.shp` with 11,564 PointZ features and status labels; `source_geo` records original point/line/polygon type | Valid for provisional point/status inspection, **not** a footprint polygon or date-verified pre-event OSM baseline |
 | Roads | Not yet present as a dated source extract | Use a consistent pre-event OSM snapshot and validate geometries |
-| 5 km reach polygons | Not yet generated from geographic centreline | New Python generator available, requires manual map QA before analysis |
+| 5 km reach polygons | Python generator can use the committed line directly | Draft `R001`–`R017` obtainable via `project-assets --generate-reaches`; manual QA required |
 | Real R reach statistics | No compatible production source set yet | **Not calculated**; no synthetic values will be published |
 
 ## Verified primary UNOSAT source
@@ -72,12 +72,11 @@ or manufacture any historical source data.
 
 ### River centreline and segmentation
 
-Create or export one **connected, single-path main river centreline** from
-Rasuwagadhi downstream to the chosen downstream endpoint. Confirm orientation
-in QGIS/ArcGIS and choose a known upstream location on the line.
+The supplied shapefile now provides a georeferenced, single-path main river centreline from Rasuwagadhi toward Galchhi. First run its source audit; the command reads its projected CRS and upstream endpoint automatically. Confirm downstream orientation and reach boundaries in QGIS/ArcGIS before releasing statistics.
 
 ```powershell
-python -m analysis.python.pipeline reaches --centerline "C:\\Data\\bhotekoshi_trishuli_main_channel.geojson" --upstream-lon YOUR_LONGITUDE --upstream-lat YOUR_LATITUDE
+python -m analysis.python.pipeline project-assets
+python -m analysis.python.pipeline project-assets --generate-reaches
 ```
 
 The algorithm samples channel chainage at 500 m within fixed 5 km reaches,
@@ -93,9 +92,7 @@ The QC manifest records `needs_manual_geometry_review=true`. After manual
 review, explicitly set `manual_review_approved=true` and include a reviewer
 name/date/notes. The preflight refuses to mark the analysis ready otherwise.
 
-The original `updated_code_block/data/processed/channel_geometry/
-river_chainage_elevation_thalweg.csv` contains `chain_m` and elevations,
-**not x/y positions**, so it is not a suitable replacement for the centreline.
+The uploaded river shapefile is now the georeferenced source; the older ML chainage/elevation CSV alone is insufficient to create one. The building-status shapefile contains points and cannot be substituted for the required pre-event building polygons. See `docs/PROVIDED_SOURCE_ASSET_AUDIT.md`.
 
 ### Pre-event OSM assets
 
@@ -152,6 +149,7 @@ Missing satellite coverage is unknown, **not zero impact**.
 - `analysis/python/contracts.py`: CRS, geometry, ID and provenance contracts
 - `analysis/python/unosat.py`: independent official archive download/validation
 - `analysis/python/reaches.py`: QA-reviewable chainage partition
+- `analysis/python/project_assets.py`: validates and prepares the supplied `building_and_river` shapefiles
 - `analysis/python/preflight.py`: scientific readiness gate
 - `analysis/python/pipeline.py`: CLI for each independent stage
 - `tests/test_reach_preparation.py`: deterministic fixture tests; synthetic
