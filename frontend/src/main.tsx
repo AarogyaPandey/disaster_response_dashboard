@@ -8,7 +8,7 @@ import Analytics from './pages/Analytics';
 import Data from './pages/Data';
 import Methods from './pages/Methods';
 import './styles.css';
-import './workspace.css';
+import './studio.css';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

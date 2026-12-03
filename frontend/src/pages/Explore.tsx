@@ -1,236 +1,223 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle, BarChart3, Check, ChevronDown, CloudSun, FileUp,
-  Layers3, MapPinned, PanelLeftClose, PanelLeftOpen, RefreshCw, SlidersHorizontal, X
+  BarChart3, ChevronDown, ChevronLeft, ChevronRight, Check,
+  CloudSun, FileUp, Layers3, MapPinned, RefreshCw, X
 } from 'lucide-react';
 import MapView, { type Basemap } from '../components/MapView';
-import { fmt, getJSON, type Layer, type Reach } from '../lib/api';
+import { fmt, getJSON, type Reach } from '../lib/api';
 
-type PanelTab = 'layers' | 'insights';
-type WeatherResponse = {
-  time: string; temperature_2m: number | null; precipitation: number | null;
-};
+type Weather = { time: string; temperature_2m: number | null; precipitation: number | null };
+
+const maps: { id: Basemap; name: string; label: string }[] = [
+  { id: 'positron', name: 'Light', label: 'Clean reference map' },
+  { id: 'liberty', name: 'Streets', label: 'Detailed road map' },
+  { id: 'osm', name: 'OpenStreetMap', label: 'Raster fallback' }
+];
 
 export default function Explore() {
-  const [fileLayer, setFileLayer] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [layerName, setLayerName] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState('');
-  const [layers, setLayers] = useState<Layer[]>([]);
-  const [reaches, setReaches] = useState<Reach[]>([]);
-  const [activeReach, setActiveReach] = useState('');
-  const [drawerOpen, setDrawerOpen] = useState(true);
-  const [tab, setTab] = useState<PanelTab>('layers');
-  const [basemap, setBasemap] = useState<Basemap>('light');
+  const [basemap, setBasemap] = useState<Basemap>('positron');
+  const [basemapOpen, setBasemapOpen] = useState(false);
   const [weatherOpen, setWeatherOpen] = useState(false);
-  const [weather, setWeather] = useState<WeatherResponse | null>(null);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [tab, setTab] = useState<'layers' | 'reach'>('layers');
+  const [reaches, setReaches] = useState<Reach[]>([]);
+  const [reachId, setReachId] = useState('');
+  const [preview, setPreview] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [filename, setFilename] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [weather, setWeather] = useState<Weather | null>(null);
   const [weatherStatus, setWeatherStatus] = useState('');
-  const [apiError, setApiError] = useState(false);
 
-  useEffect(() => {
-    Promise.all([
-      getJSON<{ layers: Layer[] }>('/layers'),
-      getJSON<{ reaches: Reach[] }>('/reaches')
-    ]).then(([layerResult, reachResult]) => {
-      setLayers(layerResult.layers);
-      setReaches(reachResult.reaches);
-      setApiError(false);
-    }).catch(() => setApiError(true));
-  }, []);
-
-  useEffect(() => {
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setWeatherOpen(false);
-    };
-    window.addEventListener('keydown', escape);
-    return () => window.removeEventListener('keydown', escape);
-  }, []);
-
-  const selected = useMemo(
-    () => reaches.find(reach => reach.reach_id === activeReach),
-    [reaches, activeReach]
+  const currentReach = useMemo(
+    () => reaches.find(reach => reach.reach_id === reachId),
+    [reaches, reachId]
   );
 
-  async function upload(file: File) {
-    setMessage('');
-    setLoading(true);
+  useEffect(() => {
+    getJSON<{ reaches: Reach[] }>('/reaches')
+      .then(result => setReaches(result.reaches))
+      .catch(() => setReaches([]));
+  }, []);
+
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setBasemapOpen(false);
+        setWeatherOpen(false);
+      }
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, []);
+
+  async function importLayer(file: File) {
+    setNotice('');
+    setUploading(true);
     try {
-      if (file.size > 20_000_000) throw Error('Maximum file size is 20 MB.');
-      let preview: GeoJSON.FeatureCollection;
-      const extension = file.name.toLowerCase();
-      if (extension.endsWith('.geojson') || extension.endsWith('.json')) {
+      if (file.size > 20_000_000) throw new Error('Maximum file size: 20 MB.');
+      let data: GeoJSON.FeatureCollection;
+      if (/\.(geojson|json)$/i.test(file.name)) {
         const json: unknown = JSON.parse(await file.text());
         if (!json || typeof json !== 'object' ||
-            !('type' in json) || json.type !== 'FeatureCollection' ||
-            !('features' in json) || !Array.isArray(json.features)) {
-          throw Error('Expected a GeoJSON FeatureCollection in WGS 84 coordinates.');
+          !('type' in json) || json.type !== 'FeatureCollection' ||
+          !('features' in json) || !Array.isArray(json.features)) {
+          throw new Error('Expected a GeoJSON FeatureCollection.');
         }
-        if (json.features.length > 10000) throw Error('Browser preview supports at most 10,000 features.');
-        preview = json as GeoJSON.FeatureCollection;
-      } else if (extension.endsWith('.zip')) {
+        if (json.features.length > 10000) throw new Error('Preview limit: 10,000 features.');
+        data = json as GeoJSON.FeatureCollection;
+      } else if (/\.zip$/i.test(file.name)) {
         const form = new FormData();
         form.append('file', file);
         const response = await fetch('/api/layers/import', { method: 'POST', body: form });
         const result = await response.json();
-        if (!response.ok) throw Error(result.detail || 'Shapefile import failed.');
-        preview = result.preview;
-      } else throw Error('Use .geojson, .json, or a zipped shapefile (.zip).');
-      setFileLayer(preview);
-      setLayerName(file.name);
-      setMessage('Layer loaded for preview only; it is not included in exposure statistics.');
+        if (!response.ok) throw new Error(result.detail || 'Could not import shapefile.');
+        data = result.preview;
+      } else throw new Error('Supported: GeoJSON or zipped shapefile.');
+      setPreview(data);
+      setFilename(file.name);
+      setNotice('Preview loaded. Not included in research statistics.');
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to import the file.');
+      setNotice(error instanceof Error ? error.message : 'Could not load file.');
     } finally {
-      setLoading(false);
+      setUploading(false);
     }
   }
 
   async function fetchWeather() {
-    setWeatherStatus('Loading current weather context…');
-    setWeather(null);
+    setWeatherStatus('Loading…');
     try {
-      const data = await getJSON<WeatherResponse>('/weather/current?latitude=28.14&longitude=85.32');
-      setWeather(data);
-      setWeatherStatus('Model/API conditions for a representative coordinate; not a site observation.');
+      const result = await getJSON<Weather>('/weather/current?latitude=28.14&longitude=85.32');
+      setWeather(result);
+      setWeatherStatus('Model-derived current conditions.');
     } catch {
-      setWeatherStatus('Weather unavailable. Check the Python API connection.');
+      setWeatherStatus('Weather API unavailable.');
     }
   }
 
-  return <section className="geo-workspace" aria-label="FloodScope map workspace">
-    <MapView fullBleed basemap={basemap} layerGeojson={fileLayer} selectedLayerName={layerName} />
+  return <section className="fs-map-page" aria-label="Spatial map workspace">
+    <MapView fullBleed layerGeojson={preview} selectedLayerName={filename}
+      basemap={basemap} onBasemapFallback={() => setBasemap('osm')} />
 
-    <div className="geo-workspace__header">
-      <div className="geo-workspace__identity">
-        {!drawerOpen && <button type="button" className="map-action map-action--expand"
-          onClick={() => setDrawerOpen(true)} aria-label="Open map explorer controls">
-          <PanelLeftOpen size={19} />
-        </button>}
-        <div className="geo-workspace__headline">
-          <span className="geo-overline">EVENT INTELLIGENCE / NEPAL</span>
-          <strong>Bhotekoshi–Trishuli <span>2026</span></strong>
+    {panelOpen ? <aside className="fs-layer-panel" aria-label="Map layer controls">
+      <div className="fs-panel-header">
+        <div>
+          <span className="fs-panel-eyebrow">MAP WORKSPACE</span>
+          <h1>Layers &amp; filters</h1>
         </div>
+        <button type="button" className="fs-small-icon" aria-label="Collapse layers panel"
+          onClick={() => setPanelOpen(false)}><ChevronLeft size={19} /></button>
       </div>
-      <div className="geo-workspace__actions">
-        <div className="basemap-switch" role="group" aria-label="Basemap style">
-          <button type="button" aria-pressed={basemap === 'light'}
-            className={basemap === 'light' ? 'selected' : ''} onClick={() => setBasemap('light')}>Muted</button>
-          <button type="button" aria-pressed={basemap === 'streets'}
-            className={basemap === 'streets' ? 'selected' : ''} onClick={() => setBasemap('streets')}>Streets</button>
+      <div className="fs-panel-tabs" role="tablist" aria-label="Map control sections">
+        <button id="fs-layers-tab" type="button" role="tab" aria-selected={tab === 'layers'}
+          aria-controls="fs-panel-content" className={tab === 'layers' ? 'selected' : ''}
+          onClick={() => setTab('layers')}><Layers3 size={15}/> Layers</button>
+        <button id="fs-reach-tab" type="button" role="tab" aria-selected={tab === 'reach'}
+          aria-controls="fs-panel-content" className={tab === 'reach' ? 'selected' : ''}
+          onClick={() => setTab('reach')}><BarChart3 size={15}/> Reach analysis</button>
+      </div>
+      <div id="fs-panel-content" role="tabpanel"
+        aria-labelledby={tab === 'layers' ? 'fs-layers-tab' : 'fs-reach-tab'} className="fs-panel-body">
+        {tab === 'layers' ? <>
+          <div className="fs-section-label">EVENT</div>
+          <div className="fs-event-selector"><MapPinned size={17}/>
+            <div><strong>Bhotekoshi–Trishuli</strong><span>2026-08-26 · Nepal</span></div>
+            <ChevronDown size={15} aria-hidden="true" />
+          </div>
+          <div className="fs-section-label fs-section-label--spaced">RESEARCH LAYERS</div>
+          <div className="fs-layer-item">
+            <span className="fs-layer-swatch fs-layer-swatch--impact" />
+            <div><strong>Observed impact</strong><small>Awaiting verified data</small></div>
+            <span className="fs-layer-pending">—</span>
+          </div>
+          <div className="fs-layer-item">
+            <span className="fs-layer-swatch fs-layer-swatch--coverage" />
+            <div><strong>Satellite coverage</strong><small>Awaiting verified data</small></div>
+            <span className="fs-layer-pending">—</span>
+          </div>
+          <div className="fs-section-label fs-section-label--spaced">YOUR DATA</div>
+          <div className="fs-layer-item">
+            <span className="fs-layer-swatch fs-layer-swatch--user" />
+            <div><strong>{filename || 'Uploaded layer'}</strong><small>{preview ? `${preview.features.length.toLocaleString()} features · Preview` : 'No file selected'}</small></div>
+            {preview && <button type="button" aria-label="Remove uploaded layer" className="fs-small-icon"
+              onClick={() => { setPreview(null); setFilename(''); setNotice(''); }}><X size={16}/></button>}
+          </div>
+          <label className="fs-import-button" htmlFor="fs-upload"><FileUp size={17}/>
+            {uploading ? 'Importing…' : 'Import GeoJSON / Shapefile'}
+            <input id="fs-upload" type="file" accept=".geojson,.json,.zip" disabled={uploading}
+              onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                if (file) void importLayer(file);
+                event.currentTarget.value = '';
+              }} />
+          </label>
+          {notice && <p className="fs-panel-message" role="status">{notice}</p>}
+        </> : <>
+          <div className="fs-section-label">RIVER REACH</div>
+          <select className="fs-select" aria-label="Select river reach" value={reachId}
+            onChange={event => setReachId(event.target.value)}>
+            <option value="">All reaches</option>
+            {reaches.map(reach => <option value={reach.reach_id} key={reach.reach_id}>{reach.reach_id}</option>)}
+          </select>
+          <div className="fs-reach-grid">
+            <div><span>Affected area</span><strong>{currentReach ? fmt(currentReach.area_ha, 2) : '—'}</strong><small>ha</small></div>
+            <div><span>Coverage</span><strong>{currentReach ? fmt(currentReach.coverage_pct, 1) : '—'}</strong><small>%</small></div>
+            <div><span>Buildings exposed</span><strong>{currentReach ? fmt(currentReach.buildings_exposed) : '—'}</strong><small>count</small></div>
+            <div><span>Roads exposed</span><strong>{currentReach ? fmt(currentReach.roads_exposed_km, 2) : '—'}</strong><small>km</small></div>
+          </div>
+          {!reaches.length && <p className="fs-panel-message">Statistics not loaded.</p>}
+        </>}
+      </div>
+      <div className="fs-panel-footer"><span className="fs-mini-dot"/> Research layers · Preview</div>
+    </aside> : <button type="button" className="fs-reopen" aria-label="Open layers panel"
+      title="Open layers" onClick={() => setPanelOpen(true)}><ChevronRight size={21}/><Layers3 size={18}/></button>}
+
+    <div className="fs-map-top-right">
+      <div className="fs-map-top-buttons">
+        <button type="button" className={`fs-map-quick ${basemapOpen ? 'active' : ''}`}
+          onClick={() => { setBasemapOpen(v => !v); setWeatherOpen(false); }}
+          aria-expanded={basemapOpen} aria-label="Choose basemap"><Layers3 size={18}/> Basemap <ChevronDown size={15}/></button>
+        <button type="button" className={`fs-map-quick ${weatherOpen ? 'active' : ''}`}
+          onClick={() => { setWeatherOpen(v => !v); setBasemapOpen(false); }}
+          aria-expanded={weatherOpen} aria-label="View weather"><CloudSun size={18}/> Weather</button>
+      </div>
+
+      {basemapOpen && <div className="fs-map-popover fs-basemap-picker" role="group" aria-label="Basemap options">
+        <div className="fs-popover-heading"><strong>Base layers</strong>
+          <button type="button" aria-label="Close basemap options" onClick={() => setBasemapOpen(false)}><X size={17}/></button>
         </div>
-        <button type="button" className={`map-action map-action--weather ${weatherOpen ? 'is-active' : ''}`}
-          aria-label={weatherOpen ? 'Close weather context' : 'Open weather context'}
-          aria-expanded={weatherOpen} onClick={() => setWeatherOpen(value => !value)}>
-          <CloudSun size={17} /><span>Weather</span><ChevronDown size={13} />
+        {maps.map(map => <button type="button" key={map.id}
+          className={`fs-basemap-option ${basemap === map.id ? 'selected' : ''}`}
+          aria-pressed={basemap === map.id}
+          onClick={() => { setBasemap(map.id); setBasemapOpen(false); }}>
+          <span className={`fs-basemap-thumbnail fs-basemap-thumbnail--${map.id}`}/>
+          <span className="fs-basemap-text"><strong>{map.name}</strong><small>{map.label}</small></span>
+          {basemap === map.id && <Check size={17} className="fs-basemap-check"/>}
+        </button>)}
+      </div>}
+
+      {weatherOpen && <div className="fs-map-popover fs-weather-popover" role="region" aria-label="Weather context">
+        <div className="fs-popover-heading"><strong>Current weather</strong>
+          <button type="button" aria-label="Close weather" onClick={() => setWeatherOpen(false)}><X size={17}/></button>
+        </div>
+        <div className="fs-weather-location">28.14°N, 85.32°E · Open-Meteo</div>
+        {weather && <div className="fs-weather-data">
+          <strong>{weather.temperature_2m == null ? '—' : `${weather.temperature_2m}°C`}</strong>
+          <span>Precipitation: {weather.precipitation ?? '—'} mm</span>
+          <small>{weather.time}</small>
+        </div>}
+        <button type="button" className="fs-weather-load"
+          disabled={weatherStatus === 'Loading…'} onClick={() => void fetchWeather()}>
+          <RefreshCw size={15} /> Load conditions
         </button>
-      </div>
+        {weatherStatus && <p role="status" className="fs-panel-message">{weatherStatus}</p>}
+      </div>}
     </div>
 
-    {drawerOpen && <aside className="geo-drawer" aria-label="Map exploration controls">
-      <div className="geo-drawer__top">
-        <div><span className="geo-overline">WORKSPACE CONTROLS</span><h1>Explore the corridor</h1></div>
-        <button type="button" className="map-icon-button" onClick={() => setDrawerOpen(false)}
-          aria-label="Collapse map controls"><PanelLeftClose size={19} /></button>
-      </div>
-      <div className="geo-drawer__tabs" role="tablist" aria-label="Map information">
-        <button id="tab-layers" role="tab" aria-selected={tab === 'layers'}
-          aria-controls="geo-tab-content" className={tab === 'layers' ? 'active' : ''}
-          onClick={() => setTab('layers')}><Layers3 size={16} /> Layers & filters</button>
-        <button id="tab-insights" role="tab" aria-selected={tab === 'insights'}
-          aria-controls="geo-tab-content" className={tab === 'insights' ? 'active' : ''}
-          onClick={() => setTab('insights')}><BarChart3 size={16} /> Reach insights</button>
-      </div>
-      <div id="geo-tab-content" role="tabpanel"
-        aria-labelledby={tab === 'layers' ? 'tab-layers' : 'tab-insights'} className="geo-drawer__content">
-        {tab === 'layers' ? <>
-          <div className="geo-drawer__section">
-            <label className="geo-label" htmlFor="geo-event">EVENT</label>
-            <select id="geo-event" value="2026-08-26" disabled>
-              <option value="2026-08-26">Bhotekoshi–Trishuli · 2026-08-26</option>
-            </select>
-            <label className="geo-label" htmlFor="geo-reach">RIVER REACH</label>
-            <select id="geo-reach" value={activeReach} onChange={event => {
-              setActiveReach(event.target.value);
-              if (event.target.value) setTab('insights');
-            }}>
-              <option value="">All available reaches</option>
-              {reaches.map(reach => <option key={reach.reach_id} value={reach.reach_id}>{reach.reach_id}</option>)}
-            </select>
-            {reaches.length === 0 && <p className="geo-hint">No validated reaches loaded. R analysis outputs will populate this selector.</p>}
-          </div>
-          <div className="geo-drawer__section geo-drawer__section--divider">
-            <div className="geo-section-title"><span>MAP LAYERS</span><SlidersHorizontal size={15} /></div>
-            <div className="geo-layer-row">
-              <div className="geo-layer-symbol geo-layer-symbol--base" />
-              <div><strong>Context basemap</strong><small>Reference geography</small></div>
-              <span className="geo-layer-state"><Check size={13} /> ON</span>
-            </div>
-            <div className="geo-layer-row">
-              <div className="geo-layer-symbol geo-layer-symbol--upload" />
-              <div><strong>{layerName || 'Your spatial overlay'}</strong>
-                <small>{fileLayer ? `${fileLayer.features.length.toLocaleString()} features · Preview` : 'No local layer imported'}</small></div>
-              {fileLayer && <button type="button" className="map-icon-button" aria-label="Remove imported layer"
-                onClick={() => { setFileLayer(null); setLayerName(''); setMessage(''); }}><X size={16} /></button>}
-            </div>
-            <div className="geo-source-note"><AlertCircle size={15} />
-              <span>Official impact and satellite-coverage layers are not yet processed. Map overlays must not be interpreted as verified damage.</span>
-            </div>
-          </div>
-          <div className="geo-drawer__section geo-drawer__section--divider">
-            <div className="geo-section-title"><span>IMPORT SPATIAL LAYER</span><FileUp size={16} /></div>
-            <label className="geo-upload" htmlFor="geo-upload-input">
-              <FileUp size={20} />
-              <strong>{loading ? 'Importing…' : 'Choose a spatial file'}</strong>
-              <small>GeoJSON / zipped shapefile · Max 20 MB</small>
-              <input id="geo-upload-input" type="file" accept=".geojson,.json,.zip"
-                disabled={loading} onChange={event => {
-                  const file = event.currentTarget.files?.[0];
-                  if (file) void upload(file);
-                  event.currentTarget.value = '';
-                }} />
-            </label>
-            {message && <p className="geo-feedback" role="status">{message}</p>}
-          </div>
-        </> : <div className="geo-drawer__section">
-          <div className="geo-insights-heading"><MapPinned size={18} /><h2>{selected ? `Reach ${selected.reach_id}` : 'River-reach intelligence'}</h2></div>
-          <p className="geo-hint">Statistics appear only after the coverage-aware R analysis has produced quality-checked records.</p>
-          <div className="geo-readouts">
-            <div><span>Observed affected area</span><strong>{selected ? fmt(selected.area_ha, 2) : '—'} <small>ha</small></strong></div>
-            <div><span>Satellite analysis coverage</span><strong>{selected ? fmt(selected.coverage_pct, 1) : '—'} <small>%</small></strong></div>
-            <div><span>Potentially exposed buildings</span><strong>{selected ? fmt(selected.buildings_exposed) : '—'}</strong></div>
-            <div><span>Potentially exposed roads</span><strong>{selected ? fmt(selected.roads_exposed_km, 2) : '—'} <small>km</small></strong></div>
-          </div>
-          <p className="geo-hint">The map will highlight a selected reach after validated reach geometries are ingested. A table record alone does not identify its map polygon.</p>
-          <button className="geo-text-link" type="button" onClick={() => setTab('layers')}>
-            <Layers3 size={16} /> Back to layers and filters
-          </button>
-        </div>}
-      </div>
-      <div className="geo-drawer__foot">
-        <span className={`geo-status-dot ${apiError ? 'warning' : ''}`} />
-        {apiError ? 'Analysis API not connected' : `Research data · ${layers.length} registered layers`}
-      </div>
-    </aside>}
-
-    {weatherOpen && <div className="geo-weather" role="region" aria-label="Current weather context">
-      <div className="geo-weather__heading"><div><span className="geo-overline">EXTERNAL DATA / OPEN-METEO</span><h2>Weather context</h2></div>
-        <button type="button" className="map-icon-button" onClick={() => setWeatherOpen(false)} aria-label="Close weather panel"><X size={17} /></button>
-      </div>
-      <p>Representative corridor coordinate (28.14°N, 85.32°E). Current conditions, not conditions from the 2026 flood.</p>
-      {weather && <div className="geo-weather__values"><strong>{weather.temperature_2m == null ? '—' : `${weather.temperature_2m}°C`}</strong>
-        <span>Precipitation: {weather.precipitation ?? '—'} mm</span>
-        <small>Time: {weather.time}</small></div>}
-      <button type="button" className="geo-weather__refresh" onClick={() => void fetchWeather()}
-        disabled={weatherStatus.startsWith('Loading')}><RefreshCw size={15} /> Load current conditions</button>
-      {weatherStatus && <p className="geo-feedback" role="status">{weatherStatus}</p>}
-    </div>}
-
-    <div className={`geo-workspace__footnote ${drawerOpen ? 'drawer-visible' : ''}`}>
-      <span className="geo-footnote-dot" /> {layerName ? `USER LAYER PREVIEW · ${layerName}` : 'BASEMAP ONLY · NO VERIFIED FLOOD LAYER'}
-      <span className="geo-footnote-divider" />
-      <span>WGS 84</span>
-      <span className="geo-footnote-divider" />
-      <span>Observed impact ≠ confirmed damage</span>
+    <div className="fs-map-foot">
+      <span className="fs-mini-dot"/><span>{filename ? `Imported preview · ${filename}` : 'Context basemap'}</span>
+      <span className="fs-foot-divider"/> <span>WGS 84</span>
+      <span className="fs-foot-divider"/> <span>26 Aug 2026</span>
     </div>
   </section>;
 }
