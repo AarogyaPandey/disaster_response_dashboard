@@ -10,14 +10,15 @@ root <- normalizePath(getwd(), mustWork = TRUE)
 raw <- file.path(root, 'data', 'raw')
 out <- file.path(root, 'data', 'processed')
 required <- c(impact='impact.geojson', coverage='coverage.geojson', reaches='reaches.geojson', buildings='buildings.geojson', roads='roads.geojson')
-paths <- file.path(raw, required)
+paths <- setNames(file.path(raw, unname(required)), names(required))
 if (!all(file.exists(paths))) stop('Mandatory files missing: ', paste(names(required)[!file.exists(paths)], collapse=', '), '. See docs/DATA_CONTRACT.md')
 read_layer <- function(path) {
   x <- st_read(path, quiet=TRUE)
   if (is.na(st_crs(x))) stop('CRS missing in ', path)
   if (nrow(x)==0) stop('Empty layer: ', path)
+  x <- st_transform(st_zm(x, drop=TRUE, what='ZM'), 32645)
   if (any(st_is_empty(x)) || any(!st_is_valid(x))) stop('Empty/invalid geometries in ', path, '; repair intentionally before analysis')
-  st_transform(x, 32645) # UTM zone 45N, metres; confirm corridor coverage before use
+  x # Validate and measure in UTM zone 45N.
 }
 raw_layers <- lapply(paths, read_layer)
 reaches <- raw_layers$reaches
@@ -49,6 +50,8 @@ if (!all(as.character(st_geometry_type(r)) %in% c('LINESTRING','MULTILINESTRING'
 clip_lines_length <- function(lines, mask) {
   clipped <- suppressWarnings(st_intersection(st_geometry(lines), mask))
   if (!length(clipped)) return(0)
+  clipped <- clipped[st_dimension(clipped, NA_if_empty=FALSE) == 1L]
+  if (!length(clipped)) return(0)
   typed <- suppressWarnings(st_collection_extract(clipped, 'LINESTRING'))
   if (!length(typed)) return(0)
   # Source roads should already be de-duplicated; union avoids repeated segments.
@@ -77,6 +80,6 @@ result <- lapply(seq_len(nrow(reaches)),function(i){
 # Rates may differ from feature-level attribution at the boundary. Preserve scope metadata.
 final <- st_sf(result, geometry=st_geometry(reaches))
 if (!dir.exists(out)) dir.create(out, recursive=TRUE)
-st_write(final, file.path(out,'reach_statistics.geojson'), delete_dsn=TRUE, quiet=TRUE)
+st_write(st_transform(final, 4326), file.path(out,'reach_statistics.geojson'), delete_dsn=TRUE, quiet=TRUE)
 write.csv(st_drop_geometry(final),file.path(out,'reach_statistics.csv'),row.names=FALSE,na='')
 cat('Wrote ', nrow(final), ' reach records.\n', sep='')
