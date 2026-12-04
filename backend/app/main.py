@@ -12,13 +12,25 @@ import zipfile
 import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from .weather import router as weather_router
+from .upload_geojson import router as geojson_router
+from .admin import router as admin_router
+from .weather_frames import router as weather_frames_router
+from .flood.routes import router as flood_router
 
 BASE = Path(__file__).resolve().parents[2]
 REACHES_PATH = Path(os.getenv("FLOODSCOPE_REACHES", BASE / "data" / "processed" / "reach_statistics.geojson"))
 MAX_UPLOAD = 20 * 1024 * 1024
 app = FastAPI(title="FloodScope Nepal API", version="0.1.0", description="Reproducible spatial analytics portal")
+app.add_middleware(GZipMiddleware, minimum_size=1500)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST"], allow_headers=["*"])
+app.include_router(weather_router)
+app.include_router(geojson_router)
+app.include_router(admin_router)
+app.include_router(weather_frames_router)
+app.include_router(flood_router)
 
 @app.get("/api/health")
 def health():
@@ -116,3 +128,35 @@ async def preview_layer(file: Annotated[UploadFile, File(description="Zipped sha
     if len(payload)>MAX_UPLOAD:
         raise HTTPException(413, detail="Maximum 20MB upload")
     return safe_shapefile_preview(payload)
+
+
+@app.get("/api/exposure")
+def exposure():
+    """Keep missing observations as JSON null, including reaches outside coverage."""
+    import geopandas as gpd
+    summary = REACHES_PATH.with_name("corridor_summary.json")
+    if not REACHES_PATH.is_file() or not summary.is_file():
+        raise HTTPException(404, "Run analysis/R/01_exposure_analysis.R again to generate the map and statistics.")
+    frame = gpd.read_file(REACHES_PATH).to_crs(4326).sort_values("reach_id")
+    return {"summary": json.loads(summary.read_text(encoding="utf-8")),
+            "map": json.loads(frame.to_json(drop_id=True, na="null"))}
+
+
+@app.get("/api/exposure/layers/{name}")
+def exposure_layer(name: str):
+    from fastapi.responses import FileResponse
+    import geopandas as gpd
+    raw = BASE / "data" / "raw"
+    out = REACHES_PATH.parent
+    if name == "river":
+        path = BASE / "data/building_and_river/river_main_rasuwagadhi_galchhi.shp"
+        if not path.is_file():
+            raise HTTPException(404, "Missing river centerline")
+        return json.loads(gpd.read_file(path).to_crs(4326).to_json(drop_id=True))
+    paths = {"coverage": raw / "coverage.geojson", "impact": raw / "impact.geojson",
+             "roads": raw / "roads.geojson", "buildings": out / "building_exposure.geojson",
+             "exposedRoads": out / "road_exposure.geojson"}
+    if name not in paths or not paths[name].is_file():
+        raise HTTPException(404, "Unknown or unavailable exposure layer")
+    return FileResponse(paths[name], media_type="application/geo+json",
+                        headers={"Cache-Control": "no-cache"})

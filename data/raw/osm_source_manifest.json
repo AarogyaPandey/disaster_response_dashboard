@@ -1,0 +1,107 @@
+{
+  "snapshot_utc": "2026-08-25T18:14:59Z",
+  "source_url": "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "license": "Open Database License (ODbL) 1.0",
+  "attribution": "\u00a9 OpenStreetMap contributors",
+  "copyright_url": "https://www.openstreetmap.org/copyright",
+  "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "selection": "Full geometries intersecting the main river 1500 m flat-end, mitre-join buffer in EPSG:32645. WGS84 output. No clipping to satellite coverage.",
+  "road_classes": [
+    "living_street",
+    "motorway",
+    "motorway_link",
+    "primary",
+    "primary_link",
+    "residential",
+    "road",
+    "secondary",
+    "secondary_link",
+    "service",
+    "tertiary",
+    "tertiary_link",
+    "track",
+    "trunk",
+    "trunk_link",
+    "unclassified"
+  ],
+  "processing_counts": {},
+  "queries": [
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](27.784982,84.969038,27.820000,85.036478);rel[\"building\"](27.784982,84.969038,27.820000,85.036478);way[\"highway\"](27.784982,84.969038,27.820000,85.036478););out meta geom;",
+      "base": "2026-12-04T00:06:05Z",
+      "count": 2778
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](27.820000,84.978070,27.860000,85.135461);rel[\"building\"](27.820000,84.978070,27.860000,85.135461);way[\"highway\"](27.820000,84.978070,27.860000,85.135461););out meta geom;",
+      "base": "2026-12-04T00:07:04Z",
+      "count": 8440
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](27.860000,85.012680,27.900000,85.159766);rel[\"building\"](27.860000,85.012680,27.900000,85.159766);way[\"highway\"](27.860000,85.012680,27.900000,85.159766););out meta geom;",
+      "base": "2026-12-04T00:06:05Z",
+      "count": 10123
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](27.900000,85.114789,27.940000,85.180345);rel[\"building\"](27.900000,85.114789,27.940000,85.180345);way[\"highway\"](27.900000,85.114789,27.940000,85.180345););out meta geom;",
+      "base": "2026-12-04T00:07:04Z",
+      "count": 6983
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](27.940000,85.132552,27.980000,85.203732);rel[\"building\"](27.940000,85.132552,27.980000,85.203732);way[\"highway\"](27.940000,85.132552,27.980000,85.203732););out meta geom;",
+      "base": "2026-12-04T00:07:04Z",
+      "count": 6153
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](27.980000,85.160808,28.020000,85.210371);rel[\"building\"](27.980000,85.160808,28.020000,85.210371);way[\"highway\"](27.980000,85.160808,28.020000,85.210371););out meta geom;",
+      "base": "2026-12-04T00:07:04Z",
+      "count": 8254
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](28.020000,85.166699,28.060000,85.228060);rel[\"building\"](28.020000,85.166699,28.060000,85.228060);way[\"highway\"](28.020000,85.166699,28.060000,85.228060););out meta geom;",
+      "base": "2026-12-04T00:08:03Z",
+      "count": 2149
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](28.060000,85.185790,28.100000,85.293587);rel[\"building\"](28.060000,85.185790,28.100000,85.293587);way[\"highway\"](28.060000,85.185790,28.100000,85.293587););out meta geom;",
+      "base": "2026-12-04T00:08:03Z",
+      "count": 938
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](28.100000,85.216398,28.140000,85.340265);rel[\"building\"](28.100000,85.216398,28.140000,85.340265);way[\"highway\"](28.100000,85.216398,28.140000,85.340265););out meta geom;",
+      "base": "2026-12-04T00:08:03Z",
+      "count": 2277
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](28.140000,85.283635,28.180000,85.363817);rel[\"building\"](28.140000,85.283635,28.180000,85.363817);way[\"highway\"](28.140000,85.283635,28.180000,85.363817););out meta geom;",
+      "base": "2026-12-04T00:08:03Z",
+      "count": 1746
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](28.180000,85.323301,28.220000,85.379862);rel[\"building\"](28.180000,85.323301,28.220000,85.379862);way[\"highway\"](28.180000,85.323301,28.220000,85.379862););out meta geom;",
+      "base": "2026-12-04T00:08:03Z",
+      "count": 804
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](28.220000,85.335849,28.260000,85.393514);rel[\"building\"](28.220000,85.335849,28.260000,85.393514);way[\"highway\"](28.220000,85.335849,28.260000,85.393514););out meta geom;",
+      "base": "2026-12-04T00:08:03Z",
+      "count": 469
+    },
+    {
+      "query": "[out:json][timeout:180][date:\"2026-08-25T18:14:59Z\"];(way[\"building\"](28.260000,85.346307,28.295193,85.397094);rel[\"building\"](28.260000,85.346307,28.295193,85.397094);way[\"highway\"](28.260000,85.346307,28.295193,85.397094););out meta geom;",
+      "base": "2026-12-04T00:08:03Z",
+      "count": 253
+    }
+  ],
+  "files": {
+    "buildings.geojson": {
+      "features": 29501,
+      "sha256": "435c7e83afe790b3ff791aea6d9b8be11fad3e8374b8408cadc1e8bbb2dcdb08"
+    },
+    "roads.geojson": {
+      "features": 1200,
+      "sha256": "d5d9f815faf59dac482badddb4b61b781e372c842d09c348f83988a198161398"
+    }
+  },
+  "centerline_sha256": "a857e6a69193279f3c4dfe1d5468a8dfcdcbe0de67c61afdc62d520e5677cc32",
+  "retrieval_date_utc": "2026-12-04"
+}

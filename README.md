@@ -1,13 +1,16 @@
 # FloodScope Nepal
 
+[River exposure, 3D map, spatial statistics and presentation guide](docs/FLOOD_EXPLORER.md)
+
 **A coverage-aware flood impact and infrastructure exposure intelligence portal.** The first research event is the 26 August 2026 Bhotekoshi–Trishuli cascading disaster in Nepal. The system is designed to evolve into a modular, multipage geospatial decision-support product.
 
-> **Research prototype, not an operational alert system.** No map layer or statistic is presented as verified flood damage unless supported by documented source data and a reproducible analysis. The initial map displays a contextual basemap only.
+> **Research prototype, not an operational alert system.** No map layer or statistic is presented as verified flood damage unless supported by documented source data and a reproducible analysis. The Map page separates live weather context from a retrospective 2026 XGBoost susceptibility layer and historical mapped footprint. These are not operational forecasts.
 
 ## First prototype
 
 - React / TypeScript / Vite with professional multipage design and Lucide React icons
-- MapLibre map, reset/orientation controls, user-supplied GeoJSON and zipped shapefile preview
+- MapLibre map, persistent light/dark basemaps, source-backed administrative filters, weather Point/Grid views, user GeoJSON and zipped shapefile preview
+- FLOOD view: 2026 historical mapped extent, 30 m XGBoost susceptibility raster tiles, class identification and sourced validation indicators
 - Spatial analytics dashboard wired to real computed reach outputs; no example/fake exposure values
 - R `sf`/`dplyr` coverage-aware exposure analysis and a standalone R Shiny explorer for the course
 - FastAPI proxy for Open-Meteo current and historical weather (ISO dates and UTC time)
@@ -39,7 +42,32 @@ uvicorn backend.app.main:app --reload --port 8000
 
 API documentation: http://localhost:8000/docs
 
-### 3. R statistical analysis (course requirement)
+### 3. Coverage-aware reach source preparation (Python)
+
+**Do not run the R exposure analysis before the mandatory sources pass QC.**
+
+```bash
+# Validate your newly added river and observed-status point shapefiles
+python -m analysis.python.pipeline project-assets
+
+# Generate draft 5-km reach polygons from the actual river centreline
+python -m analysis.python.pipeline project-assets --generate-reaches
+
+# Reports remaining mandatory sources and manual QA blockers (exit code 2 if not ready)
+python -m analysis.python.pipeline status
+
+# Download the TWO independent UNOSAT official source archives
+python -m analysis.python.pipeline unosat --download
+
+# If using a different line, the separate `reaches` command still accepts its path.
+```
+
+The committed `building_and_river` centreline is now the initial georeferenced source, but manual approval of the 17 draft reach boundaries is still required. The accompanying `observed_building_status` data contains points, not polygon footprints, and does not establish pre-event asset history. Date-stamped pre-event OSM buildings/roads and their
+`osm_source_manifest.json` are also mandatory. See
+[Phase 2 preparation](docs/REACH_EXPOSURE_PHASE2.md), including official
+UNOSAT source downloads and manual review requirements.
+
+### 4. R statistical analysis (course requirement)
 
 ```r
 install.packages(c('sf', 'dplyr', 'jsonlite', 'shiny', 'leaflet', 'ggplot2'))
@@ -54,7 +82,7 @@ Rscript -e 'shiny::runApp("analysis/shiny")'
 
 The analysis intentionally fails with a readable list of missing datasets until input data are supplied. It writes `data/processed/reach_statistics.geojson` and `reach_statistics.csv` only after performing the spatial calculations. The web API loads the GeoJSON dynamically.
 
-### 4. Tests
+### 5. Tests
 
 ```bash
 pip install pytest
@@ -68,6 +96,7 @@ cd frontend && npm run build
 frontend/              React interface, MapLibre, analytics
 backend/app/           FastAPI geospatial and weather endpoints
 analysis/R/            Authoritative R spatial-statistics scripts
+analysis/python/       UNOSAT import, river segmentation, source QA
 analysis/shiny/        R Shiny research explorer
  data/raw/             Immutable raw sources (gitignored)
  data/processed/       Reproducible outputs (gitignored)
@@ -75,17 +104,27 @@ docs/                  Architecture, data contract, caveats
  tests/                API regression checks
 ```
 
+## Retrospective Flood view (2026)
+
+The source-verified compact ML artifacts from the Practical ML repository are included under `data/ml_2026/` with their original model-output provenance. The Python backend serves transparent, on-demand 30 m classification tiles, mapped flood extent geometry and real spatial-validation statistics. See [Map v0.9 technical notes](docs/MAP_WORKSPACE_V0.9.md).
+
+The historical model map is **not** a forecast, hydraulic inundation/depth result or substitute for the R-based coverage-aware reach analysis.
+
 ## What still needs real data?
 
-`impact.geojson`, `coverage.geojson`, `reaches.geojson`, `buildings.geojson`, `roads.geojson`. Source catalogues have been identified; feature schema and coverage must be verified against downloads before scientific metrics are reported. A reach segmentation and QA workflow must also be implemented for the real centreline. See [data contract](docs/DATA_CONTRACT.md).
+Prepare `impact.geojson`, `coverage.geojson` and the reviewed `reaches.geojson` locally. The [historical OSM inventory](data/raw/README.md) includes building footprints, road lines and their manifest. Run the source checks before analysis. See the [data contract](docs/DATA_CONTRACT.md).
 
 ## Source references
 
 - [UNOSAT flood extent](https://doi.org/10.63253/1y26ihdq)
-- [Pre-event Nepal OSM extracts](https://download.geofabrik.de/asia/nepal.html)
+- [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. See the [historical extract and attribution](data/raw/README.md).
 - [Copernicus Emergency Mapping](https://rapidmapping.emergency.copernicus.eu/)
 - [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)
 
 ## GitHub contribution workflow
 
-Create a feature branch and open a PR for code review. Avoid committing data files or publishing sensitive assessments without provenance/licensing checks.
+Work in `develop`; merge to protected `master` only after quality checks and review. Avoid committing data files or publishing sensitive assessments without provenance/licensing checks.
+
+## Inspected source layers
+
+The user-supplied `data/building_and_river/` folder contains a single ~81.509 km EPSG:32645 3D river centreline and 11,564 EPSG:4326 PointZ observed-building-status features. These can be audited via `python -m analysis.python.pipeline project-assets`; see [source-asset audit](docs/PROVIDED_SOURCE_ASSET_AUDIT.md). The status point layer is not a footprint polygon or a pre-event OSM asset inventory.

@@ -37,3 +37,42 @@ Buildings spanning a reach boundary may appear in multiple reach-level exposure 
 For each downloaded source, record: source URL, snapshot date in ISO 8601, download UTC time, license, source CRS, geometry type, feature count, checksum SHA-256, repair log, and whether coverage permits an absence-of-impact interpretation. Keep a separate catalogue from the data files.
 
 **Absolutely no synthetic impact, damaged building, casualties or live warnings should appear in production views.**
+
+
+## Source acquisition and reproducible readiness gate (Phase 2)
+
+Official UNOSAT resources from DOI
+[10.63253/1y26ihdq](https://doi.org/10.63253/1y26ihdq)
+provide **two different polygons**: mapped mudflow/rockflow **impact** and
+satellite **analysis extent**. The third rectangular map **AOI** is *not*
+suitable as the observed-area denominator. The Python downloader and
+validator now enforce independent ZIP archives, reproject to valid WGS84
+GeoJSON and record original archive SHA-256 hashes.
+
+Start with `python -m analysis.python.pipeline unosat --download` or use
+`--impact-zip` and `--coverage-zip` with locally downloaded official
+archives. See `docs/REACH_EXPOSURE_PHASE2.md`.
+
+The `analysis/python/reaches.py` generator creates nonoverlapping reach
+polygons based on a connected main-centreline and 5 km chainage sampling.
+A QA-reviewed, **georeferenced centreline** is required; the Practical ML
+chainage CSV lacks x/y coordinates. The `reach_generation_qc.json` manual
+review gate must be signed off before analysis.
+
+Pre-event OSM asset inputs also require `osm_source_manifest.json` containing
+a verified ISO 8601 source snapshot date before 2026-08-26, source URL, and
+license (ODbL-1.0). **Do not use** current-year/latest OSM features without
+preserving a documented historical snapshot; post-event remapping can
+confound asset exposure and apparent damage.
+
+Before running the R analysis, run `python -m analysis.python.pipeline status`;
+it returns a JSON readiness report and nonzero exit code for missing,
+inconsistent or unreviewed inputs. This is a validation gate, *not*
+automated scientific validation.
+
+A provisional geospatial source and QA overview is in
+`docs/REACH_EXPOSURE_PHASE2.md`.
+
+## Recently supplied shapefiles (separate from the mandatory R schema)
+
+The committed `data/building_and_river/river_main_rasuwagadhi_galchhi.shp` is a single valid projected 3D line in EPSG:32645, approximately 81.509 km long. It can generate 17 **draft** chainage reaches, requiring manual review. The `observed_building_status.shp` contains 11,564 3D **points**, not polygon footprints: each has `status`, `source_geo`, susceptibility classifications and a unique ID. It is a research/validation point inventory and cannot directly replace `buildings.geojson` (pre-event polygon source) in the formal R exposure contract. See `docs/PROVIDED_SOURCE_ASSET_AUDIT.md` for counts and source-geometry confounding caution.
