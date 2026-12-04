@@ -110,12 +110,12 @@ The historical model map is **not** a forecast, hydraulic inundation/depth resul
 
 ## What still needs real data?
 
-`impact.geojson`, `coverage.geojson`, `reaches.geojson`, `buildings.geojson`, `roads.geojson`. Source catalogues have been identified; feature schema and coverage must be verified against downloads before scientific metrics are reported. The main georeferenced centreline is now available; the resulting 17 draft reaches still require manual GIS approval. The uploaded building points do not replace a dated pre-event polygon/road baseline. See [data contract](docs/DATA_CONTRACT.md).
+Prepare `impact.geojson`, `coverage.geojson` and the reviewed `reaches.geojson` locally. The [historical OSM inventory](data/raw/README.md) includes building footprints, road lines and their manifest. Run the source checks before analysis. See the [data contract](docs/DATA_CONTRACT.md).
 
 ## Source references
 
 - [UNOSAT flood extent](https://doi.org/10.63253/1y26ihdq)
-- [Pre-event Nepal OSM extracts](https://download.geofabrik.de/asia/nepal.html)
+- [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. See the [historical extract and attribution](data/raw/README.md).
 - [Copernicus Emergency Mapping](https://rapidmapping.emergency.copernicus.eu/)
 - [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)
 

@@ -21,7 +21,7 @@ forecast information and must never be used to construct event impact labels.
 | UNOSAT independently **analysed area** | Separately published resource, distinct from large rectangular AOI map frame | Official ZIP URL identified; requires download and geometry validation |
 | Bhotekoshi/Trishuli river centreline | **User supplied** `data/building_and_river/river_main_rasuwagadhi_galchhi.shp`, EPSG:32645, approximately 81.509 km, one connected 3D line | Source ready for draft 17-reach segmentation; manual GIS boundary review required |
 | Building footprints | **User supplied** `observed_building_status.shp` with 11,564 PointZ features and status labels; `source_geo` records original point/line/polygon type | Valid for provisional point/status inspection, **not** a footprint polygon or date-verified pre-event OSM baseline |
-| Roads | Not yet present as a dated source extract | Use a consistent pre-event OSM snapshot and validate geometries |
+| Historical OSM | 29,501 footprints and 1,200 road ways | Included with source manifest and attribution |
 | 5 km reach polygons | Python generator can use the committed line directly | Draft `R001`–`R017` obtainable via `project-assets --generate-reaches`; manual QA required |
 | Real R reach statistics | No compatible production source set yet | **Not calculated**; no synthetic values will be published |
 
@@ -96,30 +96,7 @@ The uploaded river shapefile is now the georeferenced source; the older ML chain
 
 ### Pre-event OSM assets
 
-A historical Geofabrik Nepal archive, not `nepal-latest.osm.pbf`, is needed.
-A pre-event 2026-06-01 snapshot is referenced in the public Geofabrik
-download catalogue; inspect its actual timestamp and use the exact
-byte-identified source, keeping the ODbL attribution. Start with
-https://download.geofabrik.de/asia/nepal/ to select an available
-historical PBF, then extract building polygons and road lines within the
-analysis corridor using QGIS/GDAL/osmium.
-
-Output WGS84 GeoJSONs into `data/raw/`:
-- `buildings.geojson` with a unique `asset_id` per mapped building,
-- `roads.geojson` with a unique `asset_id` per road feature,
-- `osm_source_manifest.json` recording:
-  ```json
-  {
-    "snapshot_utc": "REPLACE_WITH_VERIFIED_HISTORICAL_TIMESTAMP",
-    "source_url": "REPLACE_WITH_VERIFIED_HISTORICAL_PBF_URL",
-    "license": "ODbL-1.0"
-  }
-  ```
-
-Never copy the example date into the source manifest unless it matches the
-downloaded source. The HOT buildings from Practical ML are useful for
-**independent validation** but should not be silently treated as a documented
-pre-event baseline.
+The [25 August 2026 OSM inventory](../data/raw/README.md) is included. Keep the supplied building-status points separate. Use the historical polygons and road lines for exposure calculations. Credit [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
 
 ## Readiness gate and the R analysis
 
