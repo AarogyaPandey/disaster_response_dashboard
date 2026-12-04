@@ -1,5 +1,7 @@
 # FloodScope Nepal
 
+[River exposure, 3D map, spatial statistics and presentation guide](docs/FLOOD_EXPLORER.md)
+
 **A coverage-aware flood impact and infrastructure exposure intelligence portal.** The first research event is the 26 August 2026 Bhotekoshi–Trishuli cascading disaster in Nepal. The system is designed to evolve into a modular, multipage geospatial decision-support product.
 
 > **Research prototype, not an operational alert system.** No map layer or statistic is presented as verified flood damage unless supported by documented source data and a reproducible analysis. The Map page separates live weather context from a retrospective 2026 XGBoost susceptibility layer and historical mapped footprint. These are not operational forecasts.

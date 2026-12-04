@@ -1,3 +1,4 @@
+import ExposurePanel from '../components/ExposurePanel';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ChevronLeft, ChevronRight, CloudSun, Database, Droplets, Mountain,
@@ -25,8 +26,9 @@ export default function Explore() {
   const { theme, layers, setLayerVisible } = useWorkspace();
   const [basemap, setBasemap] = useState<Basemap>('osm');
   const [basemapOpen, setBasemapOpen] = useState(false);
+  const [map,setMap]=useState<import("maplibre-gl").Map>();
   const [panelOpen, setPanelOpen] = useState(true);
-  const [tab, setTab] = useState<WeatherTab | 'flood' | 'archive'>('monitor');
+  const [tab, setTab] = useState<WeatherTab | 'flood' | 'archive'>(new URLSearchParams(location.search).has('flood')?'flood':'monitor');
   const [view, setView] = useState<WeatherView>('point');
   const [variable, setVariable] = useState<WeatherVariable>('temperature');
   const [national, setNational] = useState<NepalWeather | null>(null);
@@ -36,8 +38,8 @@ export default function Explore() {
   const [floodFootprint, setFloodFootprint] = useState<GeoJSON.FeatureCollection | null>(null);
   const [floodError, setFloodError] = useState('');
   const [floodBusy, setFloodBusy] = useState(false);
-  const [showFloodModel, setShowFloodModel] = useState(true);
-  const [showFloodFootprint, setShowFloodFootprint] = useState(true);
+  const [showFloodModel, setShowFloodModel] = useState(false);
+  const [showFloodFootprint, setShowFloodFootprint] = useState(false);
   const [frameError, setFrameError] = useState('');
   const [frameBusy, setFrameBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -198,7 +200,7 @@ export default function Explore() {
 
 
   return <section className="fs-map-page fs-map-page--v5 fs-map-page--national fs-map-page--v7 fs-map-page--v8 fs-map-page--v9" aria-label="Nepal weather and archive map">
-    <MapView fullBleed basemap={basemap} layers={layers} weatherOverlay={overlay}
+    <MapView onReady={setMap} fullBleed basemap={basemap} layers={layers} weatherOverlay={overlay}
       nationalBoundaries={boundaries} adminRegion={region} floodDisplay={floodDisplay}
       onOpenBasemaps={() => setBasemapOpen(value => !value)}
       onOpenWeather={() => { setTab('monitor'); setPanelOpen(true); setBasemapOpen(false); }}
@@ -207,7 +209,7 @@ export default function Explore() {
       busy={adminLoading} error={adminError}
       onExpandMobile={() => setPanelOpen(false)} />
 
-    {panelOpen ? <aside className="fs-layer-panel fs-layer-panel--v5 fs-layer-panel--national" aria-label="National weather explorer">
+    <aside style={{display:panelOpen?undefined:"none"}} className="fs-layer-panel fs-layer-panel--v5 fs-layer-panel--national" aria-label="National weather explorer">
       <div className="fs-panel-header fs-panel-header--v5 fs-national-panel-head">
         <h1>Layers</h1>
         <div className="fs-national-head-actions">
@@ -289,6 +291,7 @@ export default function Explore() {
           </div>
         </>}
         {tab === 'flood' && <>
+          <ExposurePanel map={map} model={showFloodModel}/>
           {floodBusy && <div className="fs-national-frame-loading">Loading flood study…</div>}
           {floodError && <p className="fs-panel-message" role="status">{floodError}</p>}
           {floodEvent && <div className="fs-flood-study">
@@ -329,7 +332,7 @@ export default function Explore() {
             </div>
             <p className="fs-flood-scope">
               Study corridor only · historical susceptibility, not a live flood forecast.
-              Click the map to inspect a 30 m cell.
+              Enable susceptibility to inspect model cells. Disable it for exposure popups.
             </p>
           </div>}
         </>}
@@ -356,7 +359,7 @@ export default function Explore() {
           {visibilityError && <p role="status" className="fs-panel-message">{visibilityError}</p>}
         </>}
       </div>
-    </aside> : <button type="button" className="fs-reopen fs-reopen--v4" aria-label="Show layers"
+    </aside> {!panelOpen && <button type="button" className="fs-reopen fs-reopen--v4" aria-label="Show layers"
       onClick={() => setPanelOpen(true)}><ChevronRight size={19}/><Layers3 size={18}/></button>}
 
     {basemapOpen && <div role="region" className="fs-map-popover fs-map-popover--rail fs-basemap-popover fs-basemap-popover--v5" aria-label="Base layers">

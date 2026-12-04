@@ -104,6 +104,7 @@ function makeMeasurementFeatures(snapshot: MeasureSnapshot): GeoJSON.FeatureColl
   return { type: 'FeatureCollection', features };
 }
 type Props = {
+  onReady?: (map: MapInstance) => void;
   height?: number;
   fullBleed?: boolean;
   basemap?: Basemap;
@@ -118,7 +119,7 @@ type Props = {
 };
 
 export default function MapView({
-  height = 440, fullBleed = false, basemap = 'osm', layers = [], weatherOverlay = null,
+  onReady, height = 440, fullBleed = false, basemap = 'osm', layers = [], weatherOverlay = null,
   adminRegion = null, nationalBoundaries = null, floodDisplay = null,
   onOpenBasemaps, onOpenWeather, onMeasureStart
 }: Props) {
@@ -429,6 +430,7 @@ export default function MapView({
         latitude: center.lat, longitude: center.lng }));
     }
     instance.on('load', updatePosition);
+    instance.on('pitchend', () => setTilted(instance.getPitch()>1));
     instance.on('moveend', updatePosition);
     instance.on('rotate', () => setBearing(instance.getBearing()));
     instance.on('mousemove', event => {
@@ -442,7 +444,16 @@ export default function MapView({
       }
     });
     instance.on('mouseout', updatePosition);
+    // Keep local research layers usable if the optional night style is unavailable.
+    const fallback = window.setTimeout(() => {
+      if (!readyRef.current) {
+        instance.setStyle({version:8,sources:{},layers:[{id:'fallback-background',type:'background',paint:{'background-color':'#253544'}}]});
+        setMapWarning('Night style unavailable. Local study layers remain available.');
+      }
+    }, 5500);
     instance.on('style.load', () => {
+      window.clearTimeout(fallback);
+      onReady?.(instance);
       readyRef.current = true;
       syncedIds.current = [];
       baseSyncRef.current();
@@ -497,6 +508,8 @@ export default function MapView({
         }
         return;
       }
+      const interactive = ['ex-buildings','ex-blocks','ex-roads','ex-exposedRoads','ex-reaches'].filter(id=>instance.getLayer(id));
+      if(interactive.length && instance.queryRenderedFeatures(event.point,{layers:interactive}).length && !floodRef.current?.showModel) return;
       const study = floodRef.current;
       if (study?.active && study.showModel && instance.getLayer('fs-flood-classes')) {
         const {lng,lat} = event.lngLat;
@@ -560,6 +573,7 @@ export default function MapView({
     });
     resize.observe(mount.current);
     return () => {
+      window.clearTimeout(fallback);
       resize.disconnect();
       map.current = null;
       if ((window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
@@ -624,7 +638,7 @@ export default function MapView({
     const instance = map.current;
     const active = !!floodDisplay?.active;
     if (!instance || !readyRef.current) return;
-    if (active && !wasFloodActive.current && floodDisplay?.bounds && !adminRegion) {
+    if (active && !wasFloodActive.current && floodDisplay?.bounds && !adminRegion && !instance.getLayer('ex-reaches')) {
       const [west,south,east,north] = floodDisplay.bounds;
       instance.fitBounds([[west,south],[east,north]], {
         padding: {left:Math.min(365,Math.round(instance.getCanvas().clientWidth*.24)),
