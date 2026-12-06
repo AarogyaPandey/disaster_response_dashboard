@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ml, {
+  type GeoJSONSource,
   type Map as GL,
   type ExpressionSpecification as Expr,
 } from "maplibre-gl";
@@ -12,6 +13,10 @@ import {
   value,
   type Key,
 } from "../lib/exposure";
+import { fetchFloodEvent, type FloodClass } from "../lib/flood";
+
+type BuildingColorMode = "overlap" | "susceptibility";
+
 const overlays = {
   reaches: "Reach shading",
   coverage: "UNOSAT coverage boundary",
@@ -26,21 +31,58 @@ const colors = {
   coverage: "#8051bb",
   impact: "#e74671",
   river: "#087bc3",
-  roads: "#60594f",
-  exposedRoads: "#f88522",
-  buildings: "#008780",
+  roads: "#ffe066",
+  exposedRoads: "#ff6038",
+  buildings: "#5da6b0",
 };
 const credit =
   '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>';
-const buildingColor: Expr = [
+const buildingOverlapColor: Expr = [
   "match",
   ["get", "exposure"],
   "Exposed",
-  "#c62146",
+  "#e85f54",
+  "No mapped overlap",
+  "#5da6b0",
   "Outside coverage",
-  "#949aa7",
-  "#008780",
+  "#e7b655",
+  "#9ba9ad",
 ];
+const buildingSusceptibilityColor: Expr = [
+  "coalesce",
+  ["get", "susceptibility_color"],
+  "#87979f",
+];
+const ASSET_DETAIL_ZOOM = 10.5;
+
+const assetFieldLabels: Record<string, string> = {
+  asset_id: "OpenStreetMap ID",
+  building: "Building tag",
+  exposure: "Mapped-overlap status",
+  highway: "Road class",
+  bridge: "Bridge",
+  tunnel: "Tunnel",
+  surface: "Surface",
+  name: "Name",
+  osm_time: "OSM source timestamp",
+  osm_version: "OSM record version",
+  susceptibility_class: "Susceptibility class ID",
+  susceptibility_label: "Modelled susceptibility class",
+};
+
+function popupValue(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  if (typeof value === "number")
+    return Number.isFinite(value) ? value.toLocaleString("en-US") : null;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "string") return value;
+  return null;
+}
+
+function fieldLabel(key: string): string {
+  return assetFieldLabels[key] ??
+    key.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
 
 function bounds(coords: unknown, b = new ml.LngLatBounds()): ml.LngLatBounds {
   if (Array.isArray(coords)) {
@@ -52,15 +94,28 @@ function bounds(coords: unknown, b = new ml.LngLatBounds()): ml.LngLatBounds {
 export default function ExposurePanel({
   map,
   model,
+  minCoverage,
 }: {
   map?: GL;
   model: boolean;
+  minCoverage?: number;
 }) {
   const param = new URLSearchParams(location.search);
   const { data, error } = useReport();
+  const requestedMetric = param.get("metric");
+  const initialMetric: Key | "cluster" = param.has("clusters")
+    ? "cluster"
+    : requestedMetric && Object.prototype.hasOwnProperty.call(indicators, requestedMetric)
+      ? requestedMetric as Key
+      : "building_exposure_pct";
   const [metric, setMetric] = useState<Key | "cluster">(
-    param.has("clusters") ? "cluster" : "building_exposure_pct",
+    initialMetric,
   );
+  const [buildingColorMode, setBuildingColorMode] =
+    useState<BuildingColorMode>("susceptibility");
+  const [susceptibilityClasses, setSusceptibilityClasses] =
+    useState<FloodClass[]>([]);
+  const [susceptibilityError, setSusceptibilityError] = useState("");
   const [on, set] = useState({
     reaches: true,
     coverage: true,
@@ -75,7 +130,32 @@ export default function ExposurePanel({
     [warning, warn] = useState("");
   const [selected, select] = useState(param.get("reach") || "");
   const popup = useRef<ml.Popup | null>(null);
-  const features = data?.map.features;
+  const buildingSourceState = useRef<{
+    map: GL | null;
+    mode: BuildingColorMode;
+  }>({ map: null, mode: "susceptibility" });
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchFloodEvent(controller.signal)
+      .then((event) => setSusceptibilityClasses(event.classes))
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setSusceptibilityError("Model susceptibility classes are unavailable.");
+      });
+    return () => controller.abort();
+  }, []);
+  const visibleMap = useMemo(() => {
+    if (!data) return undefined;
+    const features = data.map.features.filter(
+      (feature) =>
+        minCoverage == null ||
+        (feature.properties.coverage_pct ?? 0) >= minCoverage,
+    );
+    return features.length === data.map.features.length
+      ? data.map
+      : { ...data.map, features };
+  }, [data, minCoverage]);
+  const features = visibleMap?.features;
   const vals =
     metric === "cluster"
       ? []
@@ -121,7 +201,11 @@ export default function ExposurePanel({
     for (const k of sources)
       map.addSource("ex-" + k, {
         type: "geojson",
-        data: k === "reaches" ? data.map : "/api/exposure/layers/" + k,
+        data: k === "reaches"
+          ? visibleMap ?? data.map
+          : k === "buildings" && buildingColorMode === "susceptibility"
+            ? "/api/exposure/layers/building-susceptibility"
+            : "/api/exposure/layers/" + k,
         attribution: ["buildings", "roads", "exposedRoads"].includes(k)
           ? credit
           : ["impact", "coverage"].includes(k)
@@ -129,6 +213,7 @@ export default function ExposurePanel({
             : "",
         tolerance: k === "buildings" ? 0.1 : 0.35,
       });
+    buildingSourceState.current = { map, mode: buildingColorMode };
     add({
       id: "ex-reaches",
       source: "ex-reaches",
@@ -169,12 +254,32 @@ export default function ExposurePanel({
         "fill-outline-color": "#9f1748",
       },
     });
+    add({
+      id: "ex-roads-casing",
+      source: "ex-roads",
+      type: "line",
+      minzoom: 8.5,
+      paint: {
+        "line-color": "#101d2b",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2.5, 16, 5],
+        "line-opacity": 0.95,
+      },
+    });
+    add({
+      id: "ex-exposedRoads-casing",
+      source: "ex-exposedRoads",
+      type: "line",
+      paint: {
+        "line-color": "#162b36",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3.2, 16, 6],
+      },
+    });
     for (const k of ["coverage", "roads", "exposedRoads", "river"] as const)
       add({
         id: "ex-" + k,
         source: "ex-" + k,
         type: "line",
-        minzoom: k === "roads" ? 11 : 0,
+        minzoom: k === "roads" ? 8.5 : 0,
         paint: {
           "line-color": colors[k],
           "line-width": [
@@ -182,9 +287,9 @@ export default function ExposurePanel({
             ["linear"],
             ["zoom"],
             9,
-            k === "roads" ? 0.6 : 1.6,
+            k === "roads" ? 1.35 : k === "exposedRoads" ? 2.2 : 1.6,
             16,
-            k === "exposedRoads" ? 5 : k === "roads" ? 2.4 : 3,
+            k === "exposedRoads" ? 5 : k === "roads" ? 3.2 : 3,
           ],
           ...(k === "coverage" ? { "line-dasharray": [4, 2] } : {}),
         },
@@ -193,18 +298,34 @@ export default function ExposurePanel({
       id: "ex-buildings",
       source: "ex-buildings",
       type: "fill",
-      minzoom: 12,
-      paint: { "fill-color": buildingColor, "fill-outline-color": "#263944" },
+      minzoom: ASSET_DETAIL_ZOOM,
+      paint: {
+        "fill-color": buildingOverlapColor,
+        "fill-opacity": 0.9,
+        "fill-outline-color": "#718991",
+      },
     });
     add({
       id: "ex-blocks",
       source: "ex-buildings",
       type: "fill-extrusion",
-      minzoom: 12,
+      minzoom: ASSET_DETAIL_ZOOM,
       paint: {
-        "fill-extrusion-color": buildingColor,
+        "fill-extrusion-color": buildingOverlapColor,
         "fill-extrusion-height": 7,
         "fill-extrusion-opacity": 0.95,
+        "fill-extrusion-vertical-gradient": false,
+      },
+    });
+    add({
+      id: "ex-building-casing",
+      source: "ex-buildings",
+      type: "line",
+      minzoom: ASSET_DETAIL_ZOOM,
+      paint: {
+        "line-color": "#82999f",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 0.4, 15, 0.75],
+        "line-opacity": 0.48,
       },
     });
     const fail = (e: { error: Error; sourceId?: string }) => {
@@ -212,7 +333,7 @@ export default function ExposurePanel({
         warn(
           "Could not load " +
             e.sourceId.slice(3) +
-            ". Check the API or terrain connection.",
+            ". Check the API or map tile connection.",
         );
     };
     map.on("error", fail);
@@ -221,7 +342,6 @@ export default function ExposurePanel({
       popup.current?.remove();
       if (!map.getContainer().contains(map.getCanvas())) return;
       map.off("error", fail);
-      if (map.getTerrain()) map.setTerrain(null);
       if (map.getLayer("ex-shade")) map.removeLayer("ex-shade");
       if (map.getPitch() > 0) map.easeTo({ pitch: 0, bearing: 0, duration: 0 });
       ids.reverse().forEach((id) => {
@@ -230,9 +350,33 @@ export default function ExposurePanel({
       sources.forEach((k) => {
         if (map.getSource("ex-" + k)) map.removeSource("ex-" + k);
       });
-      if (map.getSource("ex-dem")) map.removeSource("ex-dem");
+      if (map.getSource("ex-relief")) map.removeSource("ex-relief");
     };
   }, [map, data]);
+  useEffect(() => {
+    if (!map || !data) return;
+    const current = buildingSourceState.current;
+    if (current.map === map && current.mode === buildingColorMode) return;
+    const source = map.getSource("ex-buildings") as GeoJSONSource | undefined;
+    if (!source) return;
+    source.setData(
+      buildingColorMode === "susceptibility"
+        ? "/api/exposure/layers/building-susceptibility"
+        : "/api/exposure/layers/buildings",
+    );
+    buildingSourceState.current = { map, mode: buildingColorMode };
+  }, [map, data, buildingColorMode]);
+  useEffect(() => {
+    if (!map || !visibleMap) return;
+    const source = map.getSource("ex-reaches") as GeoJSONSource | undefined;
+    source?.setData(visibleMap);
+    if (selected && !visibleMap.features.some(
+      (feature) => feature.properties.reach_id === selected,
+    ))
+      select("");
+    else
+      focus(selected, three && !!selected);
+  }, [map, visibleMap, selected, three]);
   useEffect(() => {
     if (!map?.getLayer("ex-reaches")) return;
     const expr =
@@ -266,30 +410,43 @@ export default function ExposurePanel({
       blocks: on.buildings && three,
     }))
       map.setLayoutProperty("ex-" + k, "visibility", v ? "visible" : "none");
-  }, [map, data, on, metric, selected, three, lo, hi]);
+    for (const id of ["ex-building-casing", "ex-roads-casing"])
+      if (map.getLayer(id))
+        map.setLayoutProperty(id, "visibility", on.buildings && id === "ex-building-casing" ||
+          on.roads && id === "ex-roads-casing" ? "visible" : "none");
+    if (map.getLayer("ex-exposedRoads-casing"))
+      map.setLayoutProperty(
+        "ex-exposedRoads-casing",
+        "visibility",
+        on.exposedRoads ? "visible" : "none",
+      );
+    const buildingColor = buildingColorMode === "susceptibility"
+      ? buildingSusceptibilityColor
+      : buildingOverlapColor;
+    if (map.getLayer("ex-buildings"))
+      map.setPaintProperty("ex-buildings", "fill-color", buildingColor);
+    if (map.getLayer("ex-blocks"))
+      map.setPaintProperty("ex-blocks", "fill-extrusion-color", buildingColor);
+  }, [map, data, on, metric, selected, three, lo, hi, buildingColorMode]);
   useEffect(() => {
     if (!map || !data) return;
-    if (terrain && !map.getSource("ex-dem"))
-      map.addSource("ex-dem", {
-        type: "raster-dem",
+    if (terrain && !map.getSource("ex-relief"))
+      map.addSource("ex-relief", {
+        type: "raster",
         tiles: [
-          "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+          "https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}",
         ],
-        encoding: "terrarium",
         tileSize: 256,
-        maxzoom: 15,
-        attribution: "Terrain © Mapzen / AWS Open Data",
+        maxzoom: 16,
+        attribution: "Hillshade © Esri",
       });
     if (terrain && !map.getLayer("ex-shade"))
       map.addLayer(
         {
           id: "ex-shade",
-          type: "hillshade",
-          source: "ex-dem",
-          paint: {
-            "hillshade-exaggeration": 0.35,
-            "hillshade-shadow-color": "#243a50",
-          },
+          type: "raster",
+          source: "ex-relief",
+          paint: { "raster-opacity": 0.38, "raster-fade-duration": 0 },
         },
         "ex-reaches",
       );
@@ -299,7 +456,6 @@ export default function ExposurePanel({
         "visibility",
         terrain ? "visible" : "none",
       );
-    map.setTerrain(terrain ? { source: "ex-dem", exaggeration: 1 } : null);
   }, [map, data, terrain]);
   useEffect(() => {
     if (!map || !data || model) return;
@@ -309,36 +465,119 @@ export default function ExposurePanel({
         layers: [
           "ex-blocks",
           "ex-buildings",
+          "ex-building-casing",
+          "ex-exposedRoads-casing",
+          "ex-roads-casing",
           "ex-exposedRoads",
           "ex-roads",
           "ex-reaches",
         ],
       });
-      const asset = hits.find((h) => h.properties.asset_id),
-        id = hits.find((h) => h.properties.reach_id)?.properties.reach_id;
+      const asset = hits.find((h) => h.properties?.asset_id),
+        assetProperties = asset?.properties as Record<string, unknown> | undefined,
+        id = hits.find((h) => h.properties?.reach_id)?.properties.reach_id;
       const row = features?.find(
         (f) => f.properties.reach_id === id,
       )?.properties;
       if (!asset && !row) return;
       const el = document.createElement("div");
       el.className = "ex-popup";
-      const line = (s: string) => {
-        const d = document.createElement("div");
-        d.textContent = s;
-        el.append(d);
+      const section = (title: string) => {
+        const group = document.createElement("section");
+        group.className = "ex-popup-section";
+        const heading = document.createElement("strong");
+        heading.className = "ex-popup-heading";
+        heading.textContent = title;
+        group.append(heading);
+        el.append(group);
+        return group;
       };
       if (asset) {
-        line(asset.properties.asset_id);
-        line(asset.properties.exposure || asset.properties.highway);
-        if (hits.some((h) => h.layer.id === "ex-exposedRoads"))
-          line("Mapped impact overlap");
+        const isBuilding = asset.layer.id === "ex-buildings" ||
+          asset.layer.id === "ex-blocks" || asset.layer.id === "ex-building-casing";
+        const group = section(isBuilding ? "Building footprint" : "Road segment");
+        const fields = document.createElement("dl");
+        fields.className = "ex-popup-fields";
+        const addField = (label: string, value: unknown) => {
+          const text = popupValue(value);
+          if (!text) return;
+          const pair = document.createElement("div");
+          const term = document.createElement("dt");
+          const description = document.createElement("dd");
+          term.textContent = label;
+          description.textContent = text;
+          pair.append(term, description);
+          fields.append(pair);
+        };
+        const preferred = isBuilding
+          ? [
+              "asset_id",
+              "building",
+              "exposure",
+              "susceptibility_label",
+              "susceptibility_class",
+              "osm_time",
+              "osm_version",
+            ]
+          : ["asset_id", "highway", "surface", "bridge", "tunnel", "osm_time", "osm_version"];
+        for (const key of preferred) {
+          if (assetProperties && key in assetProperties)
+            addField(fieldLabel(key), assetProperties[key]);
+        }
+        const remaining = Object.entries(assetProperties ?? {})
+          .filter(([key, value]) => !preferred.includes(key) && popupValue(value))
+          .slice(0, 4);
+        for (const [key, value] of remaining) addField(fieldLabel(key), value);
+        group.append(fields);
+        if (asset.layer.id === "ex-exposedRoads") {
+          const note = document.createElement("p");
+          note.className = "ex-popup-note";
+          note.textContent = "This road section intersects the mapped impact area; this does not confirm damage.";
+          group.append(note);
+        } else if (assetProperties?.exposure === "No mapped overlap") {
+          const note = document.createElement("p");
+          note.className = "ex-popup-note";
+          note.textContent = "No overlap in the mapped assessment; this is not proof that the asset was unaffected.";
+          group.append(note);
+        }
+        if (isBuilding && assetProperties &&
+            "susceptibility_class" in assetProperties) {
+          const note = document.createElement("p");
+          note.className = "ex-popup-note";
+          note.textContent = assetProperties.susceptibility_label
+            ? "Modelled class is sampled from the 30 m raster at this footprint's representative point; it is not a building damage assessment."
+            : "No class is available at this footprint's representative point (outside model domain or raster NoData).";
+          group.append(note);
+        }
       }
       if (row) {
         select(id);
-        line(id + " · " + (row.channel_km ?? "—") + " km");
-        for (const k of Object.keys(indicators) as Key[])
-          line(indicators[k][0] + "  " + value(row, k));
-        line(row.cluster);
+        const group = section(`${id} · ${Number(row.channel_km).toFixed(2)} km reach`);
+        const fields = document.createElement("dl");
+        fields.className = "ex-popup-fields";
+        const reachFields: [string, string][] = [
+          ["Analysis coverage", value(row, "coverage_pct")],
+          ["Mapped impact area", value(row, "area_ha")],
+          ["Buildings exposed / assessed",
+            `${popupValue(row.buildings_exposed) ?? "—"} / ${popupValue(row.observed_buildings) ?? "—"}`],
+          ["Building overlap rate", value(row, "building_exposure_pct")],
+          ["Road length exposed / assessed",
+            `${value(row, "roads_exposed_km")} / ${popupValue(row.observed_road_km) ?? "—"} km`],
+          ["Road overlap rate", value(row, "road_exposure_pct")],
+          ["Local Moran’s I", value(row, "local_i")],
+          ["Adjusted local q", value(row, "local_q")],
+          ["Local pattern", row.cluster ?? "Unavailable"],
+        ];
+        for (const [label, text] of reachFields) {
+          const pair = document.createElement("div");
+          const term = document.createElement("dt");
+          const description = document.createElement("dd");
+          term.textContent = label;
+          description.textContent = text;
+          pair.append(term, description);
+          fields.append(pair);
+        }
+        group.append(fields);
       }
       popup.current?.remove();
       popup.current = new ml.Popup({ maxWidth: "280px" })
@@ -401,11 +640,64 @@ export default function ExposurePanel({
           <option key={f.properties.reach_id}>{f.properties.reach_id}</option>
         ))}
       </select>
+      <div className="ex-building-style">
+        <label htmlFor="building-color-mode">Building colors</label>
+        <select
+          id="building-color-mode"
+          value={buildingColorMode}
+          onChange={(event) => {
+            const mode = event.target.value;
+            if (mode === "overlap" || mode === "susceptibility")
+              setBuildingColorMode(mode);
+          }}
+        >
+          <option value="overlap">Mapped flood overlap</option>
+          <option value="susceptibility" disabled={!susceptibilityClasses.length}>
+            Model susceptibility · 30 m
+          </option>
+        </select>
+      </div>
+      {susceptibilityError && (
+        <small role="status">{susceptibilityError}</small>
+      )}
+      {buildingColorMode === "susceptibility" && on.buildings && (
+        <div
+          className="ex-susceptibility-legend"
+          role="group"
+          aria-label="Building susceptibility classes"
+        >
+          <small>
+            Raster class at each footprint’s representative point; not a
+            building condition score.
+          </small>
+          <div className="ex-susceptibility-legend-items">
+            {susceptibilityClasses.map((item) => (
+              <span key={item.id}>
+                <i style={{ background: item.color }} />
+                {item.name}
+              </span>
+            ))}
+            <span>
+              <i style={{ background: "#87979f" }} />
+              No data / outside model
+            </span>
+          </div>
+        </div>
+      )}
       {Object.entries(overlays).map(([name, label]) => {
         const k = name as keyof typeof on;
         return (
           <label key={k}>
-            <i style={{ background: colors[k] }} />
+            <i
+              style={{
+                background:
+                  k === "buildings" &&
+                  buildingColorMode === "susceptibility" &&
+                  susceptibilityClasses.length
+                    ? `linear-gradient(90deg, ${susceptibilityClasses.map((item) => item.color).join(", ")})`
+                    : colors[k],
+              }}
+            />
             {label}
             <input
               type="checkbox"
@@ -416,8 +708,11 @@ export default function ExposurePanel({
         );
       })}
       <small>
-        Buildings appear from zoom 12. Red indicates exposure, teal indicates no
-        mapped overlap in coverage, and gray indicates unknown status.
+        Roads are visible at corridor scale. Zoom to a reach to inspect
+        building footprints (zoom {ASSET_DETAIL_ZOOM}+).{" "}
+        {buildingColorMode === "overlap"
+          ? "Overlap colors show mapped-impact intersections, not verified damage."
+          : "Colors show modelled susceptibility at the footprint point; gray means outside the model domain or no raster class."}
       </small>
       <button
         disabled={!map}
@@ -446,20 +741,19 @@ export default function ExposurePanel({
         {three ? "Return to 2D" : "Explore 3D buildings"}
       </button>
       <label>
-        Mountain terrain
+        Mountain hillshade (2D)
         <input
           type="checkbox"
           checked={terrain}
-          onChange={() => {
-            relief(!terrain);
-            map?.easeTo({ pitch: !terrain || three ? 50 : 0 });
-          }}
+          onChange={() => relief(!terrain)}
         />
       </label>
       <small>
-        Illustrative 7 m buildings. Terrain uses online elevation tiles. Try the
-        satellite basemap. Statistics cover the full reach within satellite
-        coverage, even when navigating by administrative area.
+        Hillshade adds surface texture but does not raise the map. Use the
+        mountain toolbar control for 3D terrain. Statistics use only each
+        reach’s satellite-assessed area; outside coverage is not assumed
+        unaffected. Building and road overlaps indicate potential exposure,
+        not verified damage. Building heights are illustrative (7 m).
       </small>
       {warning && <small role="alert">{warning}</small>}
       <Link to="/analytics">Compare reaches and spatial patterns →</Link>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { FileJson, Search, Trash2, Upload } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowUpRight, BookOpen, FileJson, Search, Trash2, Upload } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -94,6 +95,9 @@ export default function Data() {
     <div className="fs-data-heading fs-data-heading--v5">
       <h1>Data library</h1>
       <div className="fs-data-upload-actions">
+        <Link to="/methods" className="button secondary">
+          <BookOpen size={16}/> Methods &amp; limitations <ArrowUpRight size={14}/>
+        </Link>
         <label className="fs-crs-field" htmlFor="fs-upload-crs">Source CRS
           <select id="fs-upload-crs" value={sourceCRS}
             onChange={event => setSourceCRS(event.target.value as UploadSource)}>

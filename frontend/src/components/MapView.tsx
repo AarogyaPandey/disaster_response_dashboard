@@ -34,9 +34,10 @@ const RASTERS: Record<Basemap, RasterConfig> = {
   bright: { url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
     attribution:ESRI_CREDIT, maxzoom:19 },
   satellite: { url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution:ESRI_CREDIT, maxzoom:19 },
+    attribution:'Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community', maxzoom:19 },
 };
 const NIGHT_STYLE = 'https://tiles.openfreemap.org/styles/fiord';
+const TERRAIN_DEM_SOURCE = 'fs-terrain-dem-source';
 const BASE_SOURCE = (id: string) => `fs-base-source-${id}`;
 const BASE_LAYER = (id: string) => `fs-base-layer-${id}`;
 const NEPAL: [[number, number], [number, number]] = [[79.95, 26.25], [88.46, 30.65]];
@@ -128,12 +129,16 @@ export default function MapView({
   const map = useRef<MapInstance | null>(null);
   const weatherRef = useRef<WeatherOverlay | null>(weatherOverlay);
   const floodRef = useRef<FloodDisplay | null>(floodDisplay);
+  const predictorRef = useRef<string | null>(null);
   const floodSync = useRef<() => void>(() => {});
   const wasFloodActive = useRef(false);
+  const lastFloodBounds = useRef<string | null>(null);
   const regionRef = useRef<AdminRegion | null>(adminRegion);
   const nationalRef = useRef<NationalBoundaries | null>(nationalBoundaries);
   const baseRef = useRef({ theme, basemap });
   const baseSyncRef = useRef<() => void>(() => {});
+  const terrainEnabledRef = useRef(false);
+  const terrainSyncRef = useRef<() => void>(() => {});
   const nationalSyncRef = useRef<() => void>(() => {});
   const nativeStyleLayers = useRef<Array<{ id: string; originalVisibility: string }>>([]);
   const readyRef = useRef(false);
@@ -149,7 +154,7 @@ export default function MapView({
   const lastShown = useRef<string[]>([]);
   const initialFitDone = useRef(false);
   const pendingLayerBounds = useRef<maplibregl.LngLatBounds | null>(null);
-  const [tilted, setTilted] = useState(false);
+  const [terrain3d, setTerrain3d] = useState(false);
   const [bearing, setBearing] = useState(0);
   const [mapWarning, setMapWarning] = useState('');
   const [measureMode, setMeasureMode] = useState<MeasureMode | null>(null);
@@ -201,6 +206,27 @@ export default function MapView({
   };
   baseSyncRef.current = syncBase;
 
+  const syncTerrain = () => {
+    const instance = map.current;
+    if (!instance || !readyRef.current) return;
+    if (!terrainEnabledRef.current) {
+      instance.setTerrain(null);
+      return;
+    }
+    if (!instance.getSource(TERRAIN_DEM_SOURCE)) {
+      instance.addSource(TERRAIN_DEM_SOURCE, {
+        type: 'raster-dem',
+        tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+        tileSize: 256,
+        maxzoom: 15,
+        encoding: 'terrarium',
+        attribution: 'Elevation data © AWS Terrain Tiles'
+      });
+    }
+    instance.setTerrain({ source: TERRAIN_DEM_SOURCE, exaggeration: 1.2 });
+  };
+  terrainSyncRef.current = syncTerrain;
+
   const syncNational = () => {
     const instance = map.current;
     const data = nationalRef.current;
@@ -248,12 +274,42 @@ export default function MapView({
     const instance = map.current;
     if (!instance || !readyRef.current) return;
     const layer = floodRef.current;
+    const predictorSource = 'fs-flood-predictor-source';
+    const predictorRaster = 'fs-flood-predictor';
     const source = 'fs-flood-classes-source';
     const raster = 'fs-flood-classes';
     const extentSource = 'fs-historical-footprint-source';
     const extentFill = 'fs-historical-footprint-fill';
     const extentLine = 'fs-historical-footprint-line';
-    if (layer?.active && layer.showModel) {
+    const predictorId = layer?.predictor ?? null;
+    const showModel = Boolean(layer?.active && layer.showModel);
+    if (predictorRef.current !== predictorId) {
+      if (instance.getLayer(predictorRaster)) instance.removeLayer(predictorRaster);
+      if (instance.getSource(predictorSource)) instance.removeSource(predictorSource);
+      predictorRef.current = predictorId;
+    }
+    if (predictorId && !instance.getSource(predictorSource)) {
+      instance.addSource(predictorSource, {
+        type: 'raster',
+        tiles: [`/api/flood/predictors/${predictorId}/tiles/{z}/{x}/{y}.png`],
+        tileSize: 256,
+        maxzoom: 19,
+        attribution: 'Bhotekoshi–Trishuli research · terrain predictors'
+      });
+    }
+    if (predictorId && !instance.getLayer(predictorRaster)) {
+      const before = instance.getLayer(raster) ? raster :
+        instance.getLayer('fs-province-lines') ? 'fs-province-lines' : undefined;
+      instance.addLayer({
+        id: predictorRaster, type: 'raster', source: predictorSource,
+        paint: { 'raster-opacity': .78, 'raster-resampling': 'nearest' }
+      }, before);
+    }
+    if (instance.getLayer(predictorRaster)) {
+      instance.setLayoutProperty(predictorRaster, 'visibility',
+        layer?.active && predictorId ? 'visible' : 'none');
+    }
+    if (showModel) {
       if (!instance.getSource(source)) instance.addSource(source, {
         type: 'raster', tiles: ['/api/flood/tiles/{z}/{x}/{y}.png'],
         tileSize: 256, maxzoom: 19,
@@ -267,7 +323,7 @@ export default function MapView({
     }
     if (instance.getLayer(raster)) {
       instance.setLayoutProperty(raster, 'visibility',
-        layer?.active && layer.showModel ? 'visible' : 'none');
+        showModel ? 'visible' : 'none');
     }
     if (layer?.active && layer.footprint) {
       const existing = instance.getSource(extentSource) as GeoJSONSource | undefined;
@@ -275,12 +331,15 @@ export default function MapView({
       else instance.addSource(extentSource,{type:'geojson',data:layer.footprint});
       if (!instance.getLayer(extentFill)) instance.addLayer({
         id:extentFill,type:'fill',source:extentSource,
-        paint:{'fill-color':'#167cbb','fill-opacity':.17}
+        paint:{'fill-color':'#167cbb','fill-opacity':showModel ? .035 : .17}
       });
       if (!instance.getLayer(extentLine)) instance.addLayer({
         id:extentLine,type:'line',source:extentSource,
         paint:{'line-color':'#116998','line-width':2.3,'line-opacity':.95}
       });
+    }
+    if (instance.getLayer(extentFill)) {
+      instance.setPaintProperty(extentFill,'fill-opacity',showModel ? .035 : .17);
     }
     for (const id of [extentFill, extentLine]) {
       if (instance.getLayer(id)) instance.setLayoutProperty(id,'visibility',
@@ -430,7 +489,6 @@ export default function MapView({
         latitude: center.lat, longitude: center.lng }));
     }
     instance.on('load', updatePosition);
-    instance.on('pitchend', () => setTilted(instance.getPitch()>1));
     instance.on('moveend', updatePosition);
     instance.on('rotate', () => setBearing(instance.getBearing()));
     instance.on('mousemove', event => {
@@ -457,6 +515,7 @@ export default function MapView({
       readyRef.current = true;
       syncedIds.current = [];
       baseSyncRef.current();
+      terrainSyncRef.current();
       nationalSyncRef.current();
       weatherSync.current();
       syncRef.current();
@@ -497,6 +556,18 @@ export default function MapView({
     });
     instance.on('error', event => {
       const msg = String(event.error?.message ?? '');
+      const sourceId = Reflect.get(event, 'sourceId');
+      const errorUrl = Reflect.get(event.error, 'url');
+      if (sourceId === TERRAIN_DEM_SOURCE) {
+        setMapWarning('3D elevation tiles unavailable. Check your connection; other map layers remain available.');
+        return;
+      }
+      if (sourceId === 'fs-flood-predictor-source' ||
+          (typeof errorUrl === 'string' && errorUrl.includes('/api/flood/predictors/')) ||
+          msg.includes('/api/flood/predictors/')) {
+        setMapWarning('Terrain predictor tiles unavailable. Check the Python API and raster files.');
+        return;
+      }
       if (/404|403|401|fetch|network/i.test(msg)) {
         setMapWarning('Map provider unavailable. Try another basemap.');
       }
@@ -637,8 +708,10 @@ export default function MapView({
     floodSync.current();
     const instance = map.current;
     const active = !!floodDisplay?.active;
+    const boundsKey = floodDisplay?.bounds?.join(',') ?? null;
     if (!instance || !readyRef.current) return;
-    if (active && !wasFloodActive.current && floodDisplay?.bounds && !adminRegion && !instance.getLayer('ex-reaches')) {
+    if (active && boundsKey && boundsKey !== lastFloodBounds.current &&
+        floodDisplay?.bounds && !adminRegion && !instance.getLayer('ex-reaches')) {
       const [west,south,east,north] = floodDisplay.bounds;
       instance.fitBounds([[west,south],[east,north]], {
         padding: {left:Math.min(365,Math.round(instance.getCanvas().clientWidth*.24)),
@@ -649,6 +722,7 @@ export default function MapView({
       instance.fitBounds(NEPAL,{padding:80,duration:500});
     }
     wasFloodActive.current=active;
+    lastFloodBounds.current=active ? boundsKey : null;
   }, [floodDisplay, adminRegion]);
 
 
@@ -711,11 +785,20 @@ export default function MapView({
       <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => map.current?.zoomOut()}><Minus size={19}/></button>
       <span className="fs-tool-divider"/>
       <button type="button" title="North" aria-label="Reset north" onClick={() => map.current?.resetNorth()}><Compass size={19}/></button>
-      <button type="button" title="Perspective" aria-label="Toggle perspective tilt" aria-pressed={tilted}
+      <button type="button"
+        title={terrain3d ? 'Return to 2D terrain' : 'Enable 3D terrain'}
+        aria-label={terrain3d ? 'Return to 2D terrain' : 'Enable 3D terrain'}
+        aria-pressed={terrain3d}
         onClick={() => {
-          const next = !tilted;
-          setTilted(next);
-          map.current?.easeTo({ pitch: next ? 45 : 0, bearing: next ? -10 : 0, duration: 400 });
+          const next = !terrain3d;
+          terrainEnabledRef.current = next;
+          setTerrain3d(next);
+          terrainSyncRef.current();
+          map.current?.easeTo({
+            pitch: next ? 53 : 0,
+            bearing: next ? -12 : 0,
+            duration: 500
+          });
         }}><Mountain size={19}/></button>
     </div>
     {measureMode && <div className="fs-measure-panel" role="region" aria-label="Map measurement">

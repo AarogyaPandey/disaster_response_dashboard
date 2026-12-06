@@ -1,32 +1,74 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { BarChart3, Download, Map, Building2, Route } from "lucide-react";
+import { BarChart3, Download, Map, Building2, Route, Mountain } from "lucide-react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
   ResponsiveContainer,
+  Scatter,
+  ScatterChart,
   Tooltip,
   XAxis,
   YAxis,
   Cell,
+  ZAxis,
 } from "recharts";
 import { Metric, Notice, PageHeader, SectionHead } from "../components/UI";
 import ActiveLayerSummary from "../components/ActiveLayerSummary";
+import ExposurePanel from "../components/ExposurePanel";
+import FloodResearchInsights from "../components/FloodResearchInsights";
+import MapView from "../components/MapView";
 import { fmt } from "../lib/api";
-import { indicators, useReport, value, type Key } from "../lib/exposure";
+import { indicators, ramp, useReport, value, type Key } from "../lib/exposure";
+
+const DownstreamTerrainPreview = lazy(
+  () => import("../components/DownstreamTerrainPreview"),
+);
 
 export default function Analytics() {
   const deck = useRef<HTMLDialogElement>(null);
   const [slide, show] = useState(0);
   const { data, error } = useReport();
   const [key, choose] = useState<Key>("building_exposure_pct");
-  if (!data) return <Notice>{error || "Loading reach statistics…"}</Notice>;
+  const [minimumCoverage, setMinimumCoverage] = useState(0);
+  const [showTerrainPreview, setShowTerrainPreview] = useState(false);
+  const [analyticsMap, setAnalyticsMap] =
+    useState<import("maplibre-gl").Map>();
+  if (!data) return <>
+    <FloodResearchInsights />
+    <Notice>{error || "Loading reach statistics…"}</Notice>
+  </>;
   const rows = data.map.features.map((f) => f.properties),
+    filteredRows = rows.filter(
+      (row) => (row.coverage_pct ?? 0) >= minimumCoverage,
+    ),
     s = data.summary,
     g = s.global;
   const [label, unit] = indicators[key];
-  const missing = rows.filter((r) => r[key] == null).map((r) => r.reach_id);
+  const missing = filteredRows
+    .filter((r) => r[key] == null)
+    .map((r) => r.reach_id);
+  const scatterRows = filteredRows.filter(
+    (r) =>
+      r.coverage_pct != null &&
+      r.building_exposure_pct != null &&
+      r.observed_buildings != null,
+  );
+  const metricValues = filteredRows
+    .map((row) => row[key])
+    .filter((value): value is number => value != null && Number.isFinite(value));
+  const minValue = Math.min(...metricValues);
+  const maxValue = Math.max(...metricValues);
+  const metricColor = (value: number | null) => {
+    if (value == null || !Number.isFinite(value)) return "#b9c3c6";
+    if (maxValue === minValue) return ramp[2];
+    const bucket = Math.min(
+      ramp.length - 1,
+      Math.floor(((value - minValue) / (maxValue - minValue)) * ramp.length),
+    );
+    return ramp[bucket];
+  };
   function csv() {
     const cols = Array.from(
       new Set(rows.flatMap((r) => Object.keys(r))),
@@ -93,7 +135,7 @@ export default function Analytics() {
     [
       "Interpretation",
       "Where should field checks begin?",
-      "Use high exposure and incomplete coverage to identify places for follow-up. Check bridges, road access and building condition independently. The 3D view uses illustrative heights.",
+      "Use high exposure and incomplete coverage to identify places for follow-up. Check bridges, road access and building condition independently. The 3D terrain path marker shows route position only; water depth and velocity are not simulated.",
     ],
   ];
   return (
@@ -147,10 +189,11 @@ export default function Analytics() {
         </button>
         <button onClick={() => deck.current?.close()}>Close</button>
       </dialog>
+      <FloodResearchInsights />
       <PageHeader
         eyebrow="BHOTE KOSHI–TRISHULI   /   26 AUG 2026"
         title="Flood exposure along the river"
-        subtitle="Follow the corridor downstream from Rasuwagadhi to Galchhi. Exposure indicates overlap with satellite-mapped impact. Damage requires separate verification."
+        subtitle="Follow the corridor downstream from Rasuwagadhi to Galchhi. The 17 rows are sequential river reaches—not model folds—and 16 intersect assessed coverage. Exposure indicates mapped overlap, not verified damage."
         action={
           <>
             <button
@@ -203,11 +246,96 @@ export default function Analytics() {
           icon={<BarChart3 size={18} />}
         />
       </div>
+      <section className="panel ex-card ex-coverage-filter">
+        <SectionHead
+          title="Filter the reach view by assessment coverage"
+          subtitle="The filter updates the profile, scatter plot, results table, and map. Corridor totals and R-computed spatial tests remain unchanged."
+        />
+        <label className="ex-coverage-control" htmlFor="minimum-coverage">
+          <span>
+            Minimum coverage <strong>{minimumCoverage}%</strong>
+          </span>
+          <input
+            id="minimum-coverage"
+            type="range"
+            min="0"
+            max="100"
+            step="5"
+            value={minimumCoverage}
+            onChange={(event) =>
+              setMinimumCoverage(Number(event.target.value))
+            }
+          />
+        </label>
+        <p className="ex-filter-summary" aria-live="polite">
+          Showing {filteredRows.length} of {rows.length} reaches. This is a
+          descriptive subset only; Moran’s I and adjusted local tests are not
+          recalculated by this filter. CSV export retains all reaches.
+        </p>
+      </section>
+      <div className="ex-analytics-map-grid">
+        <section className="panel ex-card ex-analytics-map">
+          <SectionHead
+            title="Reach exposure map"
+            subtitle="Satellite context with the same coverage filter; select a reach to inspect mapped attributes."
+          />
+          <MapView
+            height={470}
+            basemap="satellite"
+            onReady={setAnalyticsMap}
+          />
+        </section>
+        <section className="panel ex-card ex-analytics-map-controls">
+          <SectionHead
+            title="Map layers and reach details"
+            subtitle="Select an indicator, toggle infrastructure layers, or zoom to one of the visible reaches."
+          />
+          <ExposurePanel
+            map={analyticsMap}
+            model={false}
+            minCoverage={minimumCoverage}
+          />
+        </section>
+      </div>
+      <section className="panel ex-card ex-terrain-card">
+        <SectionHead
+          title="3D downstream terrain path"
+          subtitle="An amber route marker moves in sync across the map, terrain and elevation profile. It follows the mapped river centerline—not simulated water, flood depth, or velocity."
+        />
+        {showTerrainPreview ? (
+          <>
+            <button
+              className="button secondary ex-terrain-close"
+              onClick={() => setShowTerrainPreview(false)}
+            >
+              Close terrain preview
+            </button>
+            <Suspense fallback={<p role="status">Loading 3D terrain renderer…</p>}>
+              <DownstreamTerrainPreview map={analyticsMap} />
+            </Suspense>
+          </>
+        ) : (
+          <div className="ex-terrain-launch">
+            <p>
+              Explore the sampled channel elevation from Rasuwagadhi toward
+              Galchhi. Orbit and zoom the terrain, or play the downstream
+              position marker alongside its elevation profile.
+            </p>
+            <button
+              className="button secondary"
+              onClick={() => setShowTerrainPreview(true)}
+            >
+              <Mountain size={16} />
+              Load interactive 3D terrain
+            </button>
+          </div>
+        )}
+      </section>
       <section className="panel ex-card">
         <SectionHead
-          title="Downstream profile"
-          subtitle="Select a bar or reach ID to open the map. The final reach is shorter than 5 km."
-          link={{ label: "Open flood map", to: "/?flood=1" }}
+          title="Downstream profile · sequential reaches, not folds"
+          subtitle="Select a bar or reach ID to open the map. Model validation uses five separate spatial cross-validation folds."
+          link={{ label: "Open flood map", to: `/?flood=1&metric=${key}` }}
         />
         <select
           aria-label="Chart indicator"
@@ -221,10 +349,10 @@ export default function Analytics() {
           ))}
         </select>
         <div className="ex-scroll">
-          <div style={{ height: 290, minWidth: 610 }}>
+          {filteredRows.length ? <div style={{ height: 290, minWidth: 610 }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
-                data={rows}
+                data={filteredRows}
                 margin={{ top: 18, right: 12, left: 0, bottom: 8 }}
               >
                 <CartesianGrid vertical={false} stroke="#849aa533" />
@@ -247,24 +375,92 @@ export default function Analytics() {
                   maxBarSize={46}
                   cursor="pointer"
                   onClick={(r) => {
-                    location.href = "/?flood=1&reach=" + r.reach_id;
+                    location.href =
+                      "/?flood=1&metric=" + key + "&reach=" + r.reach_id;
                   }}
                 >
-                  {rows.map((r) => (
+                  {filteredRows.map((r) => (
                     <Cell
                       key={r.reach_id}
-                      fill={(r[key] ?? 0) < 0 ? "#c97745" : "#178481"}
+                      fill={metricColor(r[key])}
                     />
                   ))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
-          </div>
+          </div> : <p className="table-empty">No reaches meet this coverage threshold.</p>}
         </div>
         {missing.length > 0 && (
           <p>
             Unavailable for this indicator · {missing.join(", ")}. Blank values
             are excluded from comparisons.
+          </p>
+        )}
+      </section>
+      <section className="panel ex-card">
+        <SectionHead
+          title="Coverage and building exposure"
+          subtitle="Each point is a reach; point size represents the assessed building count. Select a point to open its map popup."
+        />
+        {scatterRows.length ? (
+          <div className="ex-scatter-chart">
+            <ResponsiveContainer width="100%" height="100%">
+              <ScatterChart margin={{ top: 16, right: 24, bottom: 18, left: 8 }}>
+                <CartesianGrid stroke="#849aa533" />
+                <XAxis
+                  type="number"
+                  dataKey="coverage_pct"
+                  name="Assessment coverage"
+                  unit="%"
+                  domain={[0, 100]}
+                  tick={{ fontSize: 11, fill: "currentColor" }}
+                />
+                <YAxis
+                  type="number"
+                  dataKey="building_exposure_pct"
+                  name="Building overlap"
+                  unit="%"
+                  domain={[0, 100]}
+                  tick={{ fontSize: 11, fill: "currentColor" }}
+                />
+                <ZAxis
+                  type="number"
+                  dataKey="observed_buildings"
+                  name="Assessed buildings"
+                  range={[55, 330]}
+                />
+                <Tooltip
+                  cursor={{ strokeDasharray: "3 3" }}
+                  contentStyle={{ color: "#173440" }}
+                  formatter={(v, name) => [
+                    name === "Assessed buildings"
+                      ? fmt(Number(v))
+                      : fmt(Number(v), 2) + "%",
+                    name,
+                  ]}
+                  labelFormatter={(_, payload) =>
+                    payload?.[0]?.payload?.reach_id ?? "Reach"
+                  }
+                />
+                <Scatter
+                  name="Reach"
+                  data={scatterRows}
+                  fill="#167e7d"
+                  stroke="#ffffff"
+                  strokeWidth={1.5}
+                  cursor="pointer"
+                  onClick={(point) => {
+                    if (point?.reach_id)
+                      location.href = "/?flood=1&reach=" + point.reach_id;
+                  }}
+                />
+              </ScatterChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <p className="table-empty">
+            No reaches with both coverage and building estimates meet this
+            threshold.
           </p>
         )}
       </section>
@@ -309,8 +505,8 @@ export default function Analytics() {
       </section>
       <section className="panel table-panel">
         <SectionHead
-          title="Reach results"
-          subtitle="A footprint crossing a boundary can appear in two rows. The corridor total counts it once. A dash means unavailable."
+          title={`Reach results · ${filteredRows.length} shown`}
+          subtitle="A footprint crossing a boundary can appear in two rows. The corridor total counts it once. A dash means unavailable; the current view uses the coverage filter above."
         />
         <div className="table-scroll">
           <table>
@@ -334,7 +530,7 @@ export default function Analytics() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {filteredRows.length ? filteredRows.map((r) => (
                 <tr key={r.reach_id}>
                   <td>
                     <Link to={"/?flood=1&reach=" + r.reach_id}>
@@ -356,7 +552,7 @@ export default function Analytics() {
                   <td>{value(r, "local_q")}</td>
                   <td>{r.cluster}</td>
                 </tr>
-              ))}
+              )) : <tr><td className="table-empty" colSpan={11}>No reaches meet this coverage threshold.</td></tr>}
             </tbody>
           </table>
         </div>

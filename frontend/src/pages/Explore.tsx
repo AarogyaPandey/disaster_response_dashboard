@@ -1,14 +1,15 @@
 import ExposurePanel from '../components/ExposurePanel';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronLeft, ChevronRight, CloudSun, Database, Droplets, Mountain,
+import { Check, ChevronLeft, ChevronRight, CloudSun, Database, Droplets, MapPin, Mountain,
   Layers3, Pause, Play, RefreshCw, X } from 'lucide-react';
 import MapView, { type Basemap, type WeatherOverlay, type NationalBoundaries } from '../components/MapView';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { fetchNepalWeather, fetchWeatherFrame, type NepalWeather, type WeatherFrame,
   type WeatherVariable, type WeatherView, type WeatherTab } from '../lib/nepal-weather';
 import { isoUtcLabel } from '../lib/weather';
-import { fetchFloodEvent, fetchFloodFootprint, type FloodEvent, type FloodDisplay } from '../lib/flood';
+import { fetchFloodEvent, fetchFloodFootprint, fetchFloodPredictors,
+  type FloodEvent, type FloodDisplay, type FloodPredictor } from '../lib/flood';
 import AdminFilters from '../components/AdminFilters';
 import { EMPTY_ADMIN_SELECTION, getActiveRegion, getAdminHierarchy, updateAdminSelection,
   type AdminHierarchy, type AdminSelection, type AdminLevel, type AdminRegion } from '../lib/admin';
@@ -24,11 +25,18 @@ const BASEMAPS: { id: Basemap; label: string; description: string }[] = [
 
 export default function Explore() {
   const { theme, layers, setLayerVisible } = useWorkspace();
-  const [basemap, setBasemap] = useState<Basemap>('osm');
+  const [basemap, setBasemap] = useState<Basemap>('satellite');
   const [basemapOpen, setBasemapOpen] = useState(false);
   const [map,setMap]=useState<import("maplibre-gl").Map>();
   const [panelOpen, setPanelOpen] = useState(true);
-  const [tab, setTab] = useState<WeatherTab | 'flood' | 'archive'>(new URLSearchParams(location.search).has('flood')?'flood':'monitor');
+  const [tab, setTab] = useState<WeatherTab | 'flood' | 'archive'>(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.has('flood')) return 'flood';
+    if (query.has('monitor')) return 'monitor';
+    if (query.has('forecast')) return 'forecast';
+    if (query.has('archive')) return 'archive';
+    return 'flood';
+  });
   const [view, setView] = useState<WeatherView>('point');
   const [variable, setVariable] = useState<WeatherVariable>('temperature');
   const [national, setNational] = useState<NepalWeather | null>(null);
@@ -37,9 +45,15 @@ export default function Explore() {
   const [floodEvent, setFloodEvent] = useState<FloodEvent | null>(null);
   const [floodFootprint, setFloodFootprint] = useState<GeoJSON.FeatureCollection | null>(null);
   const [floodError, setFloodError] = useState('');
+  const [floodReload, setFloodReload] = useState(0);
+  const [floodPredictors, setFloodPredictors] = useState<FloodPredictor[]>([]);
+  const [selectedPredictor, setSelectedPredictor] = useState('');
+  const [predictorError, setPredictorError] = useState('');
+  const [predictorBusy, setPredictorBusy] = useState(false);
+  const [predictorReload, setPredictorReload] = useState(0);
   const [floodBusy, setFloodBusy] = useState(false);
-  const [showFloodModel, setShowFloodModel] = useState(false);
-  const [showFloodFootprint, setShowFloodFootprint] = useState(false);
+  const [showFloodModel, setShowFloodModel] = useState(true);
+  const [showFloodFootprint, setShowFloodFootprint] = useState(true);
   const [frameError, setFrameError] = useState('');
   const [frameBusy, setFrameBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -132,7 +146,25 @@ export default function Explore() {
       if (!controller.signal.aborted) setFloodBusy(false);
     });
     return () => controller.abort();
-  }, [tab, floodEvent, floodFootprint]);
+  }, [tab, floodEvent, floodFootprint, floodReload]);
+
+  useEffect(() => {
+    if (tab !== 'flood' || floodPredictors.length) return;
+    const controller = new AbortController();
+    setPredictorBusy(true);
+    setPredictorError('');
+    fetchFloodPredictors(controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted) setFloodPredictors(result.predictors);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPredictorError('Terrain predictor data unavailable. Check the Python API.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPredictorBusy(false);
+      });
+    return () => controller.abort();
+  }, [tab, floodPredictors.length, predictorReload]);
 
   function selectArea(level: AdminLevel, id: number | null) {
     setFilters(previous => updateAdminSelection(previous, level, id));
@@ -190,13 +222,15 @@ export default function Explore() {
   const range = activeRange?.minimum == null || activeRange.maximum == null ? null
     : { min: activeRange.minimum, max: activeRange.maximum };
   const unit = variable === 'temperature' ? '°F' : 'mm';
-  const floodDisplay: FloodDisplay | null = floodEvent && floodFootprint ? {
-    active: tab === 'flood',
-    showModel: showFloodModel,
-    showFootprint: showFloodFootprint,
+  const floodDisplay: FloodDisplay | null = tab === 'flood' ? {
+    active: true,
+    showModel: !!floodEvent && showFloodModel,
+    showFootprint: !!floodFootprint && showFloodFootprint,
+    predictor: selectedPredictor || null,
     footprint: floodFootprint,
-    bounds: floodEvent.bbox,
+    bounds: floodEvent?.bbox ?? null,
   } : null;
+  const activePredictor = floodPredictors.find(item => item.id === selectedPredictor);
 
 
   return <section className="fs-map-page fs-map-page--v5 fs-map-page--national fs-map-page--v7 fs-map-page--v8 fs-map-page--v9" aria-label="Nepal weather and archive map">
@@ -211,7 +245,7 @@ export default function Explore() {
 
     <aside style={{display:panelOpen?undefined:"none"}} className="fs-layer-panel fs-layer-panel--v5 fs-layer-panel--national" aria-label="National weather explorer">
       <div className="fs-panel-header fs-panel-header--v5 fs-national-panel-head">
-        <h1>Layers</h1>
+        <h1>{tab === 'flood' ? 'Flood event' : 'Layers'}</h1>
         <div className="fs-national-head-actions">
           {(tab === 'monitor' || tab === 'forecast') && <div className="fs-view-switch" role="group" aria-label="Weather display type">
             <button type="button" className={view === 'grid' ? 'active' : ''}
@@ -291,13 +325,46 @@ export default function Explore() {
           </div>
         </>}
         {tab === 'flood' && <>
-          <ExposurePanel map={map} model={showFloodModel}/>
           {floodBusy && <div className="fs-national-frame-loading">Loading flood study…</div>}
-          {floodError && <p className="fs-panel-message" role="status">{floodError}</p>}
-          {floodEvent && <div className="fs-flood-study">
-            <div className="fs-flood-kicker"><Mountain size={15}/> HISTORICAL EVENT · 2026</div>
-            <strong className="fs-flood-study-title">{floodEvent.title}</strong>
-            <div className="fs-flood-layers">
+          <div className="fs-flood-study">
+            <section className="fs-flood-hero" aria-label="Flood study summary">
+              <div className="fs-flood-hero-top">
+                <span className="fs-flood-hero-kicker"><Mountain size={14}/> RETROSPECTIVE STUDY</span>
+                <time dateTime={floodEvent?.date ?? '2026-08-26'}>
+                  {floodEvent?.date
+                    ? new Intl.DateTimeFormat('en-GB', {
+                      day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC'
+                    }).format(new Date(`${floodEvent.date}T00:00:00Z`)).toUpperCase()
+                    : '26 AUG 2026'}
+                </time>
+              </div>
+              <h2>{floodEvent?.title ?? 'Bhotekoshi–Trishuli 2026'}</h2>
+              <p>{floodEvent?.subtitle ?? 'Satellite-mapped flood extent and terrain susceptibility'}</p>
+              <div className="fs-flood-hero-tags">
+                <span><MapPin size={12}/> Bhotekoshi–Trishuli · Nepal</span>
+                <span><Layers3 size={12}/> {floodEvent?.model ?? 'XGBoost'} · {floodEvent?.resolution_m ?? 30} m</span>
+              </div>
+            </section>
+            {floodError && <p className="fs-panel-message fs-flood-error" role="alert">
+              {floodError}{' '}
+              <button type="button" onClick={() => setFloodReload(value => value + 1)}>
+                Retry study layers
+              </button>
+            </p>}
+            {floodEvent && <div className="fs-flood-stat-grid">
+              <div>
+                <span>SPATIAL CV · PR-AUC</span>
+                <strong>{floodEvent.model_metrics.spatial_cv_pr_auc.toFixed(3)}</strong>
+                <small>Held-out validation blocks</small>
+              </div>
+              <div>
+                <span>FOOTPRINT OVERLAP</span>
+                <strong>{floodEvent.building_validation.footprint_intersected_buildings.toLocaleString()}</strong>
+                <small>Buildings in validation subset · not damage</small>
+              </div>
+            </div>}
+            <div className="fs-flood-section-label">Map overlays</div>
+            {floodEvent && <div className="fs-flood-layers">
               <label className="fs-flood-layer-row">
                 <span className="fs-flood-swatch fs-flood-swatch--model"/>
                 <span><strong>ML susceptibility</strong><small>XGBoost · 30 m</small></span>
@@ -307,34 +374,73 @@ export default function Explore() {
               </label>
               <label className="fs-flood-layer-row">
                 <span className="fs-flood-swatch fs-flood-swatch--footprint"/>
-                <span><strong>Mapped flood extent</strong><small>Historical footprint · HOT</small></span>
+                <span><strong>Mapped flood extent</strong><small>{floodEvent.layers.footprint.source}</small></span>
                 <input type="checkbox" checked={showFloodFootprint}
                   aria-label="Show mapped flood extent"
                   onChange={event => setShowFloodFootprint(event.target.checked)}/>
               </label>
+            </div>}
+            <div className="fs-flood-predictor">
+              <label htmlFor="flood-predictor">Terrain predictor map</label>
+              <select id="flood-predictor" aria-label="Terrain predictor"
+                value={selectedPredictor}
+                disabled={!floodPredictors.length}
+                onChange={event => setSelectedPredictor(event.target.value)}>
+                <option value="">Off · study basemap</option>
+                {floodPredictors.map(item =>
+                  <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select>
+              {predictorBusy && <small role="status">Loading predictor catalog…</small>}
+              {predictorError && <small className="fs-flood-predictor-error" role="alert">
+                {predictorError}{' '}
+                <button type="button" onClick={() => setPredictorReload(value => value + 1)}>
+                  Retry
+                </button>
+              </small>}
+              {activePredictor && <>
+                <small>{activePredictor.description}</small>
+                {activePredictor.categories.length ? (
+                  <div className="fs-flood-category-legend">
+                    {activePredictor.categories.map(item =>
+                      <span key={item.value}>
+                        <i style={{ backgroundColor: item.color }} />{item.label}
+                      </span>)}
+                  </div>
+                ) : (
+                  <div className="fs-flood-raster-legend">
+                    <i style={{ background: `linear-gradient(90deg,${activePredictor.palette.join(',')})` }} />
+                    <span>{activePredictor.min?.toLocaleString(undefined, { maximumFractionDigits: 2 })} {activePredictor.units}</span>
+                    <span>{activePredictor.max?.toLocaleString(undefined, { maximumFractionDigits: 2 })} {activePredictor.units}</span>
+                    <small>Display range · 2nd–98th percentile</small>
+                  </div>
+                )}
+                <small className="fs-flood-predictor-note">
+                  Predictor data are not a flood forecast. Turn off ML susceptibility to inspect this layer clearly.
+                </small>
+              </>}
             </div>
-            <div className="fs-flood-metrics">
-              <div><small>Spatial CV · PR-AUC</small>
-                <strong>{floodEvent.model_metrics.spatial_cv_pr_auc.toFixed(3)}</strong>
-              </div>
-              <div><small>Footprint intersections</small>
-                <strong>{floodEvent.building_validation.footprint_intersected_buildings.toLocaleString()}</strong>
-                <em>buildings · validation subset</em>
-              </div>
-            </div>
-            <div className="fs-flood-legend-title">Susceptibility class</div>
-            <div className="fs-flood-class-list">
-              {floodEvent.classes.map(item => <div key={item.id} className="fs-flood-class-row">
-                <span style={{backgroundColor:item.color}}/>
-                <strong>{item.name}</strong>
-                <small>{item.area_km2.toFixed(1)} km²</small>
-              </div>)}
-            </div>
-            <p className="fs-flood-scope">
-              Study corridor only · historical susceptibility, not a live flood forecast.
-              Enable susceptibility to inspect model cells. Disable it for exposure popups.
-            </p>
-          </div>}
+            <Link to="/analytics" className="fs-flood-analytics-link">
+              Explore model validation
+            </Link>
+            {floodEvent && <>
+              {showFloodModel && <>
+                <div className="fs-flood-legend-title">Susceptibility class · 30 m</div>
+                <div className="fs-flood-class-list">
+                  {floodEvent.classes.map(item => <div key={item.id} className="fs-flood-class-row">
+                    <span style={{backgroundColor:item.color}}/>
+                    <strong>{item.name}</strong>
+                    <small>{item.area_km2.toFixed(1)} km²</small>
+                  </div>)}
+                </div>
+              </>}
+              <p className="fs-flood-scope">
+                {showFloodModel
+                  ? 'Grid colors show modelled susceptibility; class areas cover the model domain. Blue outline marks the independent historical flood extent, not a live forecast.'
+                  : 'Only the historical mapped flood extent is shown. Turn on ML susceptibility for 30 m class colors; not a live forecast.'}
+              </p>
+            </>}
+          </div>
+          <ExposurePanel map={map} model={showFloodModel}/>
         </>}
         {tab === 'archive' && <>
           <div className="fs-archive-title"><span>Saved datasets <strong>{layers.length}</strong></span>

@@ -1,5 +1,11 @@
 import json
+from datetime import datetime, timezone
+import geopandas as gpd
+import numpy as np
+import rasterio
 from fastapi.testclient import TestClient
+from rasterio.transform import from_origin
+from shapely.geometry import LineString, box
 from backend.app import main
 
 
@@ -15,3 +21,109 @@ def test_exposure_requires_outputs_and_preserves_missing(tmp_path, monkeypatch):
     payload = client.get('/api/exposure').json()
     assert payload['map']['features'][0]['properties']['area_ha'] is None
     assert client.get('/api/exposure/layers/unknown').status_code == 404
+
+
+def test_river_profile_samples_dem_along_centerline_and_terrain_strip(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, 'BASE', tmp_path)
+    river_path = tmp_path / 'data' / 'building_and_river' / 'river_main_rasuwagadhi_galchhi.shp'
+    elevation_path = tmp_path / 'data' / 'ml_2026' / 'predictors' / 'elevation.tif'
+    river_path.parent.mkdir(parents=True)
+    elevation_path.parent.mkdir(parents=True)
+    gpd.GeoDataFrame(
+        {'name': ['test river']},
+        geometry=[LineString([(500900, 999500), (500100, 999500)])],
+        crs='EPSG:32645',
+    ).to_file(river_path)
+    elevation = np.tile(
+        np.linspace(2000, 1000, 100, dtype=np.float32),
+        (100, 1),
+    )
+    elevation[:10, :] = -9999
+    with rasterio.open(
+        elevation_path,
+        'w',
+        driver='GTiff',
+        height=100,
+        width=100,
+        count=1,
+        dtype='float32',
+        crs='EPSG:32645',
+        transform=from_origin(500000, 1000000, 30, 30),
+        nodata=-9999,
+    ) as dataset:
+        dataset.write(elevation, 1)
+
+    response = TestClient(main.app).get('/api/exposure/river-profile')
+
+    assert response.status_code == 200
+    profile = response.json()
+    assert profile['route_length_km'] == 0.8
+    assert profile['source'] == 'elevation.tif'
+    assert profile['resolution_m'] == 30
+    assert len(profile['points']) == 181
+    assert len(profile['surface_elevations_m']) == 181
+    assert all(len(row) == 41 for row in profile['surface_elevations_m'])
+    assert profile['points'][0]['elevation_m'] is not None
+    assert profile['points'][-1]['elevation_m'] is not None
+    assert profile['points'][0]['longitude'] > profile['points'][-1]['longitude']
+    assert 0 < profile['surface_coverage_pct'] < 100
+
+
+def test_building_susceptibility_layer_samples_class_at_representative_point(
+    tmp_path, monkeypatch
+):
+    base = tmp_path
+    processed = base / 'data' / 'processed'
+    raster_dir = base / 'data' / 'ml_2026'
+    processed.mkdir(parents=True)
+    raster_dir.mkdir(parents=True)
+    monkeypatch.setattr(main, 'BASE', base)
+    monkeypatch.setattr(main, 'REACHES_PATH', processed / 'reach_statistics.geojson')
+
+    raster_path = raster_dir / 'susceptibility_class_2026_30m.tif'
+    classes = np.array([[1, 2, 3, 4, 5, 255]], dtype=np.uint8)
+    with rasterio.open(
+        raster_path,
+        'w',
+        driver='GTiff',
+        height=1,
+        width=classes.shape[1],
+        count=1,
+        dtype='uint8',
+        crs='EPSG:32645',
+        transform=from_origin(300000, 3200000, 30, 30),
+        nodata=255,
+    ) as dataset:
+        dataset.write(classes, 1)
+
+    buildings = gpd.GeoDataFrame(
+        {'asset_id': [f'building-{i}' for i in range(6)],
+         'exposure': ['No mapped overlap'] * 6,
+         'osm_time': [datetime(2024, 1, 2, 3, 4, tzinfo=timezone.utc)] * 5 + [None]},
+        geometry=[
+            box(300010 + 30 * i, 3199980, 300020 + 30 * i, 3199990)
+            for i in range(6)
+        ],
+        crs='EPSG:32645',
+    ).to_crs('EPSG:4326')
+    buildings.to_file(processed / 'building_exposure.geojson', driver='GeoJSON')
+
+    response = TestClient(main.app).get(
+        '/api/exposure/layers/building-susceptibility'
+    )
+
+    assert response.status_code == 200, response.text[:300]
+    features = response.json()['features']
+    properties = [feature['properties'] for feature in features]
+    assert [row['susceptibility_class'] for row in properties] == [
+        1, 2, 3, 4, 5, None
+    ]
+    assert [row['susceptibility_label'] for row in properties] == [
+        'Very low', 'Low', 'Moderate', 'High', 'Very high', None
+    ]
+    assert [row['susceptibility_color'] for row in properties[:5]] == [
+        '#4b94bd', '#5eaa99', '#ebc35e', '#dd8b4f', '#b65356'
+    ]
+    assert properties[0]['osm_time'].startswith('2024-01-02T03:04:00')
+    assert properties[-1]['osm_time'] is None
+    assert all(row['exposure'] == 'No mapped overlap' for row in properties)

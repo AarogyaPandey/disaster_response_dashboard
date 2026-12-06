@@ -13,8 +13,19 @@ import rasterio
 from rasterio.warp import transform
 
 from backend.app.main import app
-from backend.app.flood.catalog import BASE, CLASS_COLORS, event_catalog
-from backend.app.flood.tiles import MERCATOR_MAX, RASTER, colorize, model_bounds
+from backend.app.flood.catalog import (
+    BASE,
+    CLASS_COLORS,
+    PREDICTOR_DEFINITIONS,
+    event_catalog,
+)
+from backend.app.flood.tiles import (
+    MERCATOR_MAX,
+    PREDICTOR_DIR,
+    RASTER,
+    colorize,
+    model_bounds,
+)
 
 client = TestClient(app)
 
@@ -101,3 +112,49 @@ def test_reach_statistics_are_not_fabricated():
     result=client.get("/api/flood/reach-analysis")
     assert result.status_code == 200
     assert result.json()["status"] == "awaiting_coverage_aware_processing"
+
+
+def test_research_diagnostics_keep_source_provenance_and_shap_caveat():
+    response = client.get("/api/flood/diagnostics")
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["source"]["commit"] == "d6a1f66bef1e885a2c210d888e12c47d879051c5"
+    xgb = next(item for item in result["model_comparison"] if item["model"] == "XGBoost")
+    assert abs(xgb["metrics"]["pr_auc"]["mean"] - 0.9631498245) < 1e-8
+    assert len(result["no_downstream_spatial_folds"]) == 5
+    assert len(result["susceptibility_classes"]) == 5
+    assert result["susceptibility_classes"][-1]["building_flood_intersected_pct"] > 98
+    assert "downstream_km" in result["shap"]["caution"]
+    assert any(item["feature"] == "downstream_km" for item in result["shap"]["features"])
+
+
+def test_predictor_catalog_and_real_raster_tile():
+    catalog = client.get("/api/flood/predictors")
+    assert catalog.status_code == 200, catalog.text
+    predictors = catalog.json()["predictors"]
+    assert {item["id"] for item in predictors} == set(PREDICTOR_DEFINITIONS)
+    hand = next(item for item in predictors if item["id"] == "hand")
+    assert hand["units"] == "m"
+    assert hand["min"] < hand["max"]
+    landcover = next(item for item in predictors if item["id"] == "worldcover")
+    assert any(item["label"] == "Built-up" for item in landcover["categories"])
+
+    with rasterio.open(PREDICTOR_DIR / PREDICTOR_DEFINITIONS["hand"]["file"]) as src:
+        values = src.read(1, masked=True)
+        valid = np.argwhere(~np.ma.getmaskarray(values) & np.isfinite(values.data))
+        assert len(valid) > 0
+        row, column = map(int, valid[len(valid) // 2])
+        native_x, native_y = src.xy(row, column)
+        web_x, web_y = transform(src.crs, "EPSG:3857", [native_x], [native_y])
+
+    z = 12
+    x = int(floor((web_x[0] + MERCATOR_MAX) / (2 * MERCATOR_MAX) * 2**z))
+    y = int(floor((MERCATOR_MAX - web_y[0]) / (2 * MERCATOR_MAX) * 2**z))
+    for name in PREDICTOR_DEFINITIONS:
+        tile = client.get(f"/api/flood/predictors/{name}/tiles/{z}/{x}/{y}.png")
+        assert tile.status_code == 200, tile.text[:300] if tile.status_code != 200 else ""
+        image = np.array(Image.open(BytesIO(tile.content)).convert("RGBA"))
+        assert image.shape == (256, 256, 4)
+        if name == "hand":
+            assert np.any(image[:, :, 3] > 0)
+    assert client.get(f"/api/flood/predictors/not-a-layer/tiles/{z}/{x}/{y}.png").status_code == 404

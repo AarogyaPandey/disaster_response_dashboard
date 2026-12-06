@@ -153,6 +153,9 @@ export default function AdminFilters({ hierarchy, selection, onSelect, busy, err
         for (const level of LEVELS) if (selection[level] != null) onSelect(level, null);
         setOpen(null);
       }}><RotateCcw size={16}/></button>}
+    <small className="fs-geo-filter-note">
+      Zooms and highlights the area. Monitor/Forecast weather is filtered; Flood layers and exposure metrics remain study-wide.
+    </small>
     </div>}
     {busy && <span className="fs-admin-loading" role="status">Loading area…</span>}
     {error && <span className="fs-admin-error" role="status" title={error}><X size={14}/></span>}

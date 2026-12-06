@@ -1,6 +1,6 @@
 /* FloodScope studio system | v0.3
    A deliberately quiet map-first visual system.
-   CSS for the existing Overview / Analytics / Data / Methods pages remains in styles.css.
+   CSS for Analytics, Data and Methods pages remains in styles.css.
 */
 :root {
   --fs-primary: #4268b5;

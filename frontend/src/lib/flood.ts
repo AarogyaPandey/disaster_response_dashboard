@@ -38,6 +38,55 @@ export type FloodEvent = {
   method_note: string;
 };
 
+export type FloodPredictor = {
+  id: string;
+  label: string;
+  units: string;
+  description: string;
+  min: number | null;
+  max: number | null;
+  palette: string[];
+  categories: { value: number; label: string; color: string }[];
+};
+
+export type FloodDiagnostics = {
+  source: { repository: string; commit: string; path: string };
+  model_comparison: {
+    model: string;
+    metrics: Record<string, { mean: number; std: number }>;
+  }[];
+  susceptibility_classes: {
+    id: number;
+    label: string;
+    area_km2: number;
+    n_cells: number;
+    mean_probability: number;
+    observed_affected_pct: number;
+    building_count: number;
+    building_class_pct: number;
+    building_mean_probability: number;
+    overlap_sample_count: number;
+    building_flood_intersected: number;
+    building_flood_intersected_pct: number;
+  }[];
+  no_downstream_spatial_folds: {
+    fold: number;
+    precision: number;
+    recall: number;
+    f1: number;
+    pr_auc: number;
+    roc_auc: number;
+    brier: number;
+    n_test: number;
+  }[];
+  shap: {
+    label: string;
+    source_path: string;
+    caution: string;
+    features: { feature: string; mean_abs_shap: number }[];
+  };
+};
+
 async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, { signal });
   if (!response.ok) throw new Error(`Flood study request failed (${response.status})`);
@@ -48,11 +97,16 @@ export const fetchFloodEvent = (signal?: AbortSignal) =>
   getJSON<FloodEvent>('/api/flood/event', signal);
 export const fetchFloodFootprint = (signal?: AbortSignal) =>
   getJSON<GeoJSON.FeatureCollection>('/api/flood/footprint', signal);
+export const fetchFloodPredictors = (signal?: AbortSignal) =>
+  getJSON<{ predictors: FloodPredictor[] }>('/api/flood/predictors', signal);
+export const fetchFloodDiagnostics = (signal?: AbortSignal) =>
+  getJSON<FloodDiagnostics>('/api/flood/diagnostics', signal);
 
 export type FloodDisplay = {
   active: boolean;
   showModel: boolean;
   showFootprint: boolean;
+  predictor: string | null;
   footprint: GeoJSON.FeatureCollection | null;
   bounds: [number, number, number, number] | null;
 };

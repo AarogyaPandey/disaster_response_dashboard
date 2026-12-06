@@ -11,7 +11,9 @@
 - React / TypeScript / Vite with professional multipage design and Lucide React icons
 - MapLibre map, persistent light/dark basemaps, source-backed administrative filters, weather Point/Grid views, user GeoJSON and zipped shapefile preview
 - FLOOD view: 2026 historical mapped extent, 30 m XGBoost susceptibility raster tiles, class identification and sourced validation indicators
+- On-demand HAND, TWI, log(SPI), elevation, slope, channel-distance, curvature, vegetation and land-cover predictor overlays
 - Spatial analytics dashboard wired to real computed reach outputs; no example/fake exposure values
+- Research charts for spatial model comparison, fold stability, susceptibility validation and clearly qualified SHAP importance
 - R `sf`/`dplyr` coverage-aware exposure analysis and a standalone R Shiny explorer for the course
 - FastAPI proxy for Open-Meteo current and historical weather (ISO dates and UTC time)
 - Data catalogue and methodological safeguards
@@ -106,7 +108,14 @@ docs/                  Architecture, data contract, caveats
 
 ## Retrospective Flood view (2026)
 
-The source-verified compact ML artifacts from the Practical ML repository are included under `data/ml_2026/` with their original model-output provenance. The Python backend serves transparent, on-demand 30 m classification tiles, mapped flood extent geometry and real spatial-validation statistics. See [Map v0.9 technical notes](docs/MAP_WORKSPACE_V0.9.md).
+The source-verified ML artifacts from the Practical ML repository are included under `data/ml_2026/` with their source commit and variable mappings documented alongside the data. The Python backend serves transparent, on-demand 30 m susceptibility and terrain-predictor tiles, mapped flood extent geometry and validation summaries. Analytics includes model benchmarks, no-downstream spatial-fold sensitivity, cell/building class validation and a SHAP chart explicitly marked as a pre-ablation artifact. See [Map v0.9 technical notes](docs/MAP_WORKSPACE_V0.9.md).
+
+The dashboard opens directly to the flood study on Esri World Imagery, zooms to
+the event corridor after metadata loads, and shows the historical mapped
+footprint by default. Model susceptibility starts off to keep retrospective
+predictions distinct from observed mapping. Overview has been removed in favor
+of a sourced event brief in the map panel; methods and interpretation
+safeguards remain linked from the Data library.
 
 The historical model map is **not** a forecast, hydraulic inundation/depth result or substitute for the R-based coverage-aware reach analysis.
 

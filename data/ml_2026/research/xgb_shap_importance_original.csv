@@ -1,0 +1,14 @@
+original_feature,mean_abs_shap
+dist_channel_m,2.6668653
+hand,2.1509545
+downstream_km,0.8234467
+elevation,0.45481715
+ndvi_pre_event,0.4218916
+worldcover,0.24868883
+slope_deg,0.24506943
+valley_width_m,0.22686084
+plan_curvature,0.19097775
+channel_gradient,0.15884079
+profile_curvature,0.10244898
+twi,0.08556545
+log_spi,0.056369573

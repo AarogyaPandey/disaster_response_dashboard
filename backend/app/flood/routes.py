@@ -12,8 +12,20 @@ from fastapi.responses import Response
 import geopandas as gpd
 from shapely.geometry import mapping
 
-from .catalog import BASE, CLASS_COLORS, event_catalog
-from .tiles import RASTER, model_bounds, render_tile
+from .catalog import (
+    BASE,
+    CLASS_COLORS,
+    PREDICTOR_DEFINITIONS,
+    event_catalog,
+    research_diagnostics,
+)
+from .tiles import (
+    RASTER,
+    model_bounds,
+    predictor_catalog,
+    render_predictor_tile,
+    render_tile,
+)
 
 router = APIRouter(prefix="/api/flood", tags=["flood-study"])
 
@@ -24,6 +36,39 @@ def event():
         return {**event_catalog(), "bbox": model_bounds()}
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
         raise HTTPException(503, "Validated 2026 flood study artifacts unavailable") from exc
+
+
+@router.get("/diagnostics")
+def diagnostics():
+    try:
+        return research_diagnostics()
+    except (OSError, ValueError, KeyError) as exc:
+        raise HTTPException(503, "Validated research summaries unavailable") from exc
+
+
+@router.get("/predictors")
+def predictors():
+    try:
+        return {"predictors": predictor_catalog()}
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+        raise HTTPException(503, "Terrain predictor rasters unavailable") from exc
+
+
+@router.get("/predictors/{name}/tiles/{z}/{x}/{y}.png")
+def predictor_tiles(name: str, z: int, x: int, y: int):
+    if name not in PREDICTOR_DEFINITIONS:
+        raise HTTPException(404, "Unknown terrain predictor")
+    if not (0 <= z <= 19 and 0 <= x < 2**z and 0 <= y < 2**z):
+        raise HTTPException(404, "Unknown XYZ tile")
+    try:
+        content = render_predictor_tile(name, z, x, y)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise HTTPException(503, "Terrain predictor tile unavailable") from exc
+    return Response(
+        content=content,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 @lru_cache(maxsize=1)

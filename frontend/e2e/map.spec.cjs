@@ -34,6 +34,18 @@ const weatherNational = {
 const polyCollection = {type:'FeatureCollection',features:[
   {type:'Feature',properties:{},geometry:regionPolygon}
 ]};
+const defaultFloodEvent = {
+  date:'2026-08-26',
+  title:'Bhotekoshi–Trishuli 2026',
+  subtitle:'Retrospective flood susceptibility and mapped impact',
+  model:'XGBoost',
+  resolution_m:30,
+  bbox:[84.96405,27.788187,85.400146,28.291896],
+  model_metrics:{spatial_cv_pr_auc:.96315},
+  building_validation:{footprint_intersected_buildings:1384},
+  layers:{footprint:{source:'HOT historical flood extent'}},
+  classes:[{id:1,name:'Very low',color:'#4b94bd',range:'[0,.2)',area_km2:61.66,n_cells:68512}]
+};
 
 async function mockServices(page) {
   await page.route('**/styles/fiord*', route => route.fulfill({
@@ -100,6 +112,24 @@ async function mockServices(page) {
     });
   });
 }
+async function mockDefaultFloodStudy(page) {
+  await page.route('**/api/flood/event', route => route.fulfill({
+    status:200,contentType:'application/json',body:JSON.stringify(defaultFloodEvent)
+  }));
+  await page.route('**/api/flood/footprint', route => route.fulfill({
+    status:200,contentType:'application/json',body:JSON.stringify(polyCollection)
+  }));
+  await page.route('**/api/flood/predictors', route => route.fulfill({
+    status:200,contentType:'application/json',body:JSON.stringify({predictors:[]})
+  }));
+  await page.route('**/api/exposure', route => route.fulfill({
+    status:200,contentType:'application/json',body:JSON.stringify({map:polyCollection,summary:{}})
+  }));
+  await page.route('**/api/exposure/layers/**', route => route.fulfill({
+    status:200,contentType:'application/geo+json',
+    body:JSON.stringify({type:'FeatureCollection',features:[]})
+  }));
+}
 const hasLayer = async (page,id) =>
   page.evaluate(id => Boolean(window.__floodscopeMap?.getLayer(id)),id);
 const userLayerCount = page =>
@@ -110,12 +140,12 @@ test('theme and satellite switching preserve live weather and uploaded geometry'
   await mockServices(page);
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
+  await page.goto('http://127.0.0.1:5173/?monitor=1',{waitUntil:'domcontentloaded'});
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
   await expect.poll(() => hasLayer(page,'fs-npl-point-circles'),{timeout:25000}).toBe(true);
   await expect.poll(() => hasLayer(page,'fs-province-lines'),{timeout:15000}).toBe(true);
   await expect.poll(() => page.evaluate(() =>
-    window.__floodscopeMap?.getLayoutProperty('fs-base-layer-osm','visibility')))
+    window.__floodscopeMap?.getLayoutProperty('fs-base-layer-satellite','visibility')))
     .toBe('visible');
 
   await page.getByRole('link',{name:'Data library'}).click();
@@ -125,6 +155,7 @@ test('theme and satellite switching preserve live weather and uploaded geometry'
   });
   await expect(page.getByText('test-boundary.geojson')).toBeVisible();
   await page.getByRole('link',{name:'Map',exact:true}).click();
+  await page.getByRole('tab',{name:'MONITOR'}).click();
   await expect.poll(()=>userLayerCount(page),{timeout:20000}).toBeGreaterThan(0);
 
   await page.getByRole('button',{name:'Switch to dark mode'}).click();
@@ -136,7 +167,7 @@ test('theme and satellite switching preserve live weather and uploaded geometry'
   await expect.poll(()=>userLayerCount(page)).toBeGreaterThan(0);
   expect(await hasLayer(page,'fs-npl-point-circles')).toBe(true);
   await expect.poll(() => page.evaluate(() =>
-    window.__floodscopeMap?.getLayoutProperty('fs-base-layer-osm','visibility')))
+    window.__floodscopeMap?.getLayoutProperty('fs-base-layer-satellite','visibility')))
     .toBe('visible');
 
   await page.getByRole('button',{name:'Select basemap'}).click();
@@ -152,7 +183,7 @@ test('theme and satellite switching preserve live weather and uploaded geometry'
 
 test('searchable geographic drawer and forecast time slider update point and grid', async ({page}) => {
   await mockServices(page);
-  await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
+  await page.goto('http://127.0.0.1:5173/?monitor=1',{waitUntil:'domcontentloaded'});
   await expect.poll(() => hasLayer(page,'fs-npl-point-circles'),{timeout:25000}).toBe(true);
   await page.getByRole('button',{name:'Geographic filter'}).click();
   await page.getByRole('button',{name:'Select Province'}).click();
@@ -174,6 +205,27 @@ test('searchable geographic drawer and forecast time slider update point and gri
     .toBe('visible');
 });
 
+test('default dashboard opens on satellite centered on the historical flood corridor', async ({page}) => {
+  await mockServices(page);
+  await mockDefaultFloodStudy(page);
+  await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
+  await expect(page.getByRole('tab',{name:'FLOOD'})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('heading',{name:'Bhotekoshi–Trishuli 2026'})).toBeVisible();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('fs-base-layer-satellite','visibility')))
+    .toBe('visible');
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('fs-historical-footprint-line','visibility')))
+    .toBe('visible');
+  const center=await page.evaluate(() => {
+    const center=window.__floodscopeMap?.getCenter();
+    return center ? {longitude:center.lng,latitude:center.lat} : null;
+  });
+  expect(center.longitude).toBeGreaterThan(84.8);
+  expect(center.longitude).toBeLessThan(85.6);
+  expect(center.latitude).toBeGreaterThan(27.6);
+  expect(center.latitude).toBeLessThan(28.5);
+});
 
 test('retrospective Flood panel displays model tiles, mapped footprint and real output metadata', async ({page}) => {
   await mockServices(page);
@@ -213,6 +265,29 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
   await page.route('**/api/flood/tiles/**', route => route.fulfill({
     status:200,contentType:'image/png',body:blankPNG
   }));
+  await page.route('**/api/flood/predictors', route => route.fulfill({
+    status:200,contentType:'application/json',
+    body:JSON.stringify({predictors:[{
+      id:'hand',label:'HAND',units:'m',description:'Height above nearest drainage.',
+      min:0,max:35,palette:['#174a70','#3286a0','#74b9a2','#d5dca0','#fbebad'],categories:[]
+    }]})
+  }));
+  await page.route('**/api/flood/predictors/**', route => route.fulfill({
+    status:200,contentType:'image/png',body:blankPNG
+  }));
+  await page.route('**/api/exposure', route => route.fulfill({
+    status:200,contentType:'application/json',body:JSON.stringify({
+      map:{type:'FeatureCollection',features:[{
+        type:'Feature',properties:{reach_id:'R010',building_exposure_pct:12.5},
+        geometry:regionPolygon
+      }]},
+      summary:{}
+    })
+  }));
+  await page.route('**/api/exposure/layers/**', route => route.fulfill({
+    status:200,contentType:'application/geo+json',
+    body:JSON.stringify({type:'FeatureCollection',features:[]})
+  }));
   const errors=[];
   page.on('pageerror', error=>errors.push(error.message));
   await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
@@ -222,14 +297,78 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
   await expect(page.getByText('1,384')).toBeVisible();
   await expect.poll(()=>hasLayer(page,'fs-flood-classes'),{timeout:12000}).toBe(true);
   await expect.poll(()=>hasLayer(page,'fs-historical-footprint-line')).toBe(true);
+  await expect(page.getByRole('checkbox',{name:'Show model susceptibility'})).toBeChecked();
+  await expect(page.getByText('Susceptibility class · 30 m')).toBeVisible();
+  expect(await page.evaluate(() =>
+    window.__floodscopeMap?.getPaintProperty('fs-historical-footprint-fill','fill-opacity')))
+    .toBeLessThan(0.1);
   await page.getByRole('checkbox',{name:'Show model susceptibility'}).uncheck();
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
     .toBe('none');
+  await expect(page.getByText('Susceptibility class · 30 m')).toHaveCount(0);
+  expect(await page.evaluate(() =>
+    window.__floodscopeMap?.getPaintProperty('fs-historical-footprint-fill','fill-opacity')))
+    .toBe(0.17);
   await page.getByRole('checkbox',{name:'Show model susceptibility'}).check();
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
     .toBe('visible');
+  expect(await page.evaluate(() =>
+    window.__floodscopeMap?.getPaintProperty('fs-historical-footprint-fill','fill-opacity')))
+    .toBeLessThan(0.1);
+  await page.getByRole('combobox',{name:'Terrain predictor'}).selectOption('hand');
+  await expect.poll(()=>hasLayer(page,'fs-flood-predictor')).toBe(true);
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('fs-flood-predictor','visibility')))
+    .toBe('visible');
+  const predictorTiles=await page.evaluate(() =>
+    window.__floodscopeMap?.getSource('fs-flood-predictor-source')?.serialize().tiles?.[0]);
+  expect(predictorTiles).toContain('/api/flood/predictors/hand/tiles/');
+  await page.getByRole('checkbox',{name:'Show model susceptibility'}).uncheck();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
+    .toBe('none');
+  await page.getByRole('combobox',{name:'Terrain predictor'}).selectOption('');
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayer('fs-flood-predictor') === undefined))
+    .toBe(true);
+  await page.getByRole('checkbox',{name:'Show model susceptibility'}).check();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
+    .toBe('visible');
+  const terrain=page.getByRole('checkbox',{name:'Mountain terrain'});
+  await expect(terrain).toBeVisible();
+  await terrain.check();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-shade','visibility')))
+    .toBe('visible');
+  await expect.poll(() => page.evaluate(() =>
+    Boolean(window.__floodscopeMap?.getTerrain()))).toBe(false);
+  const zoomBefore=await page.evaluate(() => window.__floodscopeMap?.getZoom());
+  await page.getByRole('button',{name:'Zoom in'}).click();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getZoom())).toBeGreaterThan(zoomBefore);
+  await terrain.uncheck();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-shade','visibility')))
+    .toBe('none');
+  await expect.poll(()=>hasLayer(page,'ex-blocks')).toBe(true);
+  await expect(page.getByLabel('Building colors')).toHaveValue('susceptibility');
+  await page.getByRole('button',{name:'Explore 3D buildings'}).click();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-blocks','visibility')))
+    .toBe('visible');
+  expect(await page.evaluate(() =>
+    window.__floodscopeMap?.getPaintProperty('ex-blocks','fill-extrusion-vertical-gradient')))
+    .toBe(false);
+  expect(await page.evaluate(() =>
+    window.__floodscopeMap?.getPaintProperty('ex-building-casing','line-color')))
+    .toBe('#82999f');
+  expect(await page.evaluate(() =>
+    window.__floodscopeMap?.getPaintProperty('ex-building-casing','line-opacity')))
+    .toBeLessThan(0.9);
+  await page.getByRole('button',{name:'Return to 2D'}).click();
   await page.getByRole('button',{name:'Switch to dark mode'}).click();
   expect(await hasLayer(page,'fs-flood-classes')).toBe(true);
   expect(await hasLayer(page,'fs-historical-footprint-line')).toBe(true);
@@ -239,4 +378,40 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
     .toBe('none');
   await page.screenshot({path:'test-results/flood-view-v9.png',fullPage:true});
   expect(errors).toEqual([]);
+});
+
+test('terrain predictor remains visible when retrospective event metadata is unavailable', async ({page}) => {
+  await mockServices(page);
+  const unavailable = route => route.fulfill({
+    status:503,contentType:'application/json',body:JSON.stringify({detail:'temporarily unavailable'})
+  });
+  await page.route('**/api/flood/event', unavailable);
+  await page.route('**/api/flood/footprint', unavailable);
+  await page.route('**/api/flood/predictors', route => route.fulfill({
+    status:200,contentType:'application/json',
+    body:JSON.stringify({predictors:[{
+      id:'hand',label:'HAND',units:'m',description:'Height above nearest drainage.',
+      min:0,max:35,palette:['#174a70','#3286a0','#74b9a2','#d5dca0','#fbebad'],categories:[]
+    }]})
+  }));
+  await page.route('**/api/flood/predictors/**', route => route.fulfill({
+    status:200,contentType:'image/png',
+    body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Yjt0a8AAAAASUVORK5CYII=', 'base64')
+  }));
+  await page.route('**/api/exposure', route => route.fulfill({
+    status:503,contentType:'application/json',body:JSON.stringify({detail:'unavailable'})
+  }));
+  await page.route('**/api/exposure/layers/**', route => route.fulfill({
+    status:200,contentType:'application/geo+json',
+    body:JSON.stringify({type:'FeatureCollection',features:[]})
+  }));
+
+  await page.goto('http://127.0.0.1:5173/?flood=1',{waitUntil:'domcontentloaded'});
+  const selector=page.getByRole('combobox',{name:'Terrain predictor'});
+  await expect(selector).toBeVisible();
+  await expect(page.getByRole('button',{name:'Retry study layers'})).toBeVisible();
+  await selector.selectOption('hand');
+  await expect.poll(()=>hasLayer(page,'fs-flood-predictor'),{timeout:12000}).toBe(true);
+  await expect(page.getByRole('link',{name:'Explore model validation'}))
+    .toHaveAttribute('href','/analytics');
 });
