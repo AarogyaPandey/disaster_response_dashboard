@@ -218,6 +218,21 @@ def exposure_layer(name: str):
         if not path.is_file():
             raise HTTPException(404, "Missing river centerline")
         return json.loads(gpd.read_file(path).to_crs(4326).to_json(drop_id=True))
+    if name == "observed-status":
+        path = BASE / "data" / "building_and_river" / "observed_building_status.shp"
+        if not path.is_file():
+            raise HTTPException(404, "Observed building-status points are unavailable")
+        frame = gpd.read_file(path)
+        required = {"id", "status", "source_geo", "suscepti_1"}
+        if frame.crs is None or not required.issubset(frame.columns):
+            raise HTTPException(422, "Observed status points have an incomplete schema or CRS")
+        if frame.empty or not frame.geometry.geom_type.eq("Point").all():
+            raise HTTPException(422, "Observed status records must be point geometries")
+        candidates = frame.loc[frame["status"].isin(["Damaged", "Destroyed"])].to_crs(4326)
+        return JSONResponse(
+            content=json.loads(candidates.to_json(drop_id=True)),
+            headers={"Cache-Control": "no-cache"},
+        )
     paths = {"coverage": raw / "coverage.geojson", "impact": raw / "impact.geojson",
              "roads": raw / "roads.geojson", "buildings": out / "building_exposure.geojson",
              "exposedRoads": out / "road_exposure.geojson"}

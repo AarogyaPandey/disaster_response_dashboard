@@ -24,7 +24,7 @@ export type Row = Reach & {
   focus_lon: number | null;
   focus_lat: number | null;
 };
-type Report = {
+export type Report = {
   map: GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon, Row>;
   summary: {
     coverage_pct: number;

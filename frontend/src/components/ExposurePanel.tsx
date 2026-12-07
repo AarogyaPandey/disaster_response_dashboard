@@ -95,10 +95,16 @@ export default function ExposurePanel({
   map,
   model,
   minCoverage,
+  selectedReach,
+  onSelectedReachChange,
+  suppressPopup = false,
 }: {
   map?: GL;
   model: boolean;
   minCoverage?: number;
+  selectedReach?: string;
+  onSelectedReachChange?: (reachId: string) => void;
+  suppressPopup?: boolean;
 }) {
   const param = new URLSearchParams(location.search);
   const { data, error } = useReport();
@@ -128,7 +134,12 @@ export default function ExposurePanel({
   const [three, tilt] = useState(false),
     [terrain, relief] = useState(false),
     [warning, warn] = useState("");
-  const [selected, select] = useState(param.get("reach") || "");
+  const [internalSelected, setInternalSelected] = useState(param.get("reach") || "");
+  const selected = selectedReach ?? internalSelected;
+  const select = (reachId: string) => {
+    if (selectedReach === undefined) setInternalSelected(reachId);
+    onSelectedReachChange?.(reachId);
+  };
   const popup = useRef<ml.Popup | null>(null);
   const buildingSourceState = useRef<{
     map: GL | null;
@@ -579,6 +590,7 @@ export default function ExposurePanel({
         }
         group.append(fields);
       }
+      if (suppressPopup) return;
       popup.current?.remove();
       popup.current = new ml.Popup({ maxWidth: "280px" })
         .setLngLat(e.lngLat)
@@ -590,7 +602,7 @@ export default function ExposurePanel({
       map.off("click", click);
       popup.current?.remove();
     };
-  }, [map, data, model]);
+  }, [map, data, model, suppressPopup]);
   if (!data) return <p role="status">{error || "Loading river analysis…"}</p>;
   return (
     <section className="ex-panel">

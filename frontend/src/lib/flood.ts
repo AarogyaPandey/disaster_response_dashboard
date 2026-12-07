@@ -105,6 +105,7 @@ export const fetchFloodDiagnostics = (signal?: AbortSignal) =>
 export type FloodDisplay = {
   active: boolean;
   showModel: boolean;
+  modelOpacity?: number;
   showFootprint: boolean;
   predictor: string | null;
   footprint: GeoJSON.FeatureCollection | null;
