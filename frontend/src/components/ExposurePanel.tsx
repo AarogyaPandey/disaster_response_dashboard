@@ -334,9 +334,20 @@ export default function ExposurePanel({
       type: "line",
       minzoom: ASSET_DETAIL_ZOOM,
       paint: {
-        "line-color": "#82999f",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 0.4, 15, 0.75],
-        "line-opacity": 0.48,
+        "line-color": "#fffdf8",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 1.5, 15, 2.1, 17, 2.5],
+        "line-opacity": 0.92,
+      },
+    });
+    add({
+      id: "ex-building-outline",
+      source: "ex-buildings",
+      type: "line",
+      minzoom: ASSET_DETAIL_ZOOM,
+      paint: {
+        "line-color": "#172b3d",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 0.8, 15, 1.1, 17, 1.35],
+        "line-opacity": 0.96,
       },
     });
     const fail = (e: { error: Error; sourceId?: string }) => {
@@ -421,10 +432,15 @@ export default function ExposurePanel({
       blocks: on.buildings && three,
     }))
       map.setLayoutProperty("ex-" + k, "visibility", v ? "visible" : "none");
-    for (const id of ["ex-building-casing", "ex-roads-casing"])
-      if (map.getLayer(id))
-        map.setLayoutProperty(id, "visibility", on.buildings && id === "ex-building-casing" ||
-          on.roads && id === "ex-roads-casing" ? "visible" : "none");
+    for (const id of ["ex-building-casing", "ex-building-outline", "ex-roads-casing"])
+      if (map.getLayer(id)) {
+        const buildingStroke = id !== "ex-roads-casing";
+        map.setLayoutProperty(
+          id,
+          "visibility",
+          (buildingStroke ? on.buildings && !three : on.roads) ? "visible" : "none",
+        );
+      }
     if (map.getLayer("ex-exposedRoads-casing"))
       map.setLayoutProperty(
         "ex-exposedRoads-casing",
@@ -505,7 +521,8 @@ export default function ExposurePanel({
       };
       if (asset) {
         const isBuilding = asset.layer.id === "ex-buildings" ||
-          asset.layer.id === "ex-blocks" || asset.layer.id === "ex-building-casing";
+          asset.layer.id === "ex-blocks" || asset.layer.id === "ex-building-casing" ||
+          asset.layer.id === "ex-building-outline";
         const group = section(isBuilding ? "Building footprint" : "Road segment");
         const fields = document.createElement("dl");
         fields.className = "ex-popup-fields";

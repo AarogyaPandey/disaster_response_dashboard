@@ -398,11 +398,23 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
     .toBe(false);
   expect(await page.evaluate(() =>
     window.__floodscopeMap?.getPaintProperty('ex-building-casing','line-color')))
-    .toBe('#82999f');
+    .toBe('#fffdf8');
   expect(await page.evaluate(() =>
     window.__floodscopeMap?.getPaintProperty('ex-building-casing','line-opacity')))
-    .toBeLessThan(0.9);
+    .toBeGreaterThan(0.9);
+  expect(await page.evaluate(() =>
+    window.__floodscopeMap?.getPaintProperty('ex-building-outline','line-color')))
+    .toBe('#172b3d');
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-building-outline','visibility')))
+    .toBe('none');
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-building-casing','visibility')))
+    .toBe('none');
   await page.getByRole('button',{name:'Return to 2D'}).click();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-building-outline','visibility')))
+    .toBe('visible');
   await page.getByRole('button',{name:'Switch to dark mode'}).click();
   expect(await hasLayer(page,'fs-flood-classes')).toBe(true);
   expect(await hasLayer(page,'fs-historical-footprint-line')).toBe(true);
