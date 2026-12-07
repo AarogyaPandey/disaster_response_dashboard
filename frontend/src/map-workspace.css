@@ -1274,7 +1274,7 @@ html[data-theme="dark"] {
   position: absolute;
   z-index: 51;
   top: 20px;
-  right: 78px;
+  right: 365px;
   width: min(320px, calc(100vw - 100px));
   max-height: min(70vh, 500px);
   overflow-y: auto;
@@ -1284,6 +1284,14 @@ html[data-theme="dark"] {
   border: 1px solid var(--fs-line);
   border-radius: 12px;
   box-shadow: var(--fs-shadow);
+}
+@media (max-width: 1000px) {
+  .fs-map-page--workspace .map-inspector {
+    top: auto;
+    right: 58px;
+    bottom: 60px;
+    width: min(300px, calc(100vw - 75px));
+  }
 }
 .map-inspector header {
   display: flex;

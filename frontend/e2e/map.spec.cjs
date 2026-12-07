@@ -493,6 +493,9 @@ test('candidate status points are toggleable and inspectable with their provenan
   await expect(page.getByText('Source-coded status')).toBeVisible();
   await expect(page.getByText('Damaged')).toBeVisible();
   await expect(page.getByText(/not field-verified damage/i)).toBeVisible();
+  const inspectorBounds=await page.getByRole('complementary',{name:'Map feature inspector'}).boundingBox();
+  const filterBounds=await page.getByRole('group',{name:'Geographic filter'}).boundingBox();
+  expect(inspectorBounds.x+inspectorBounds.width).toBeLessThanOrEqual(filterBounds.x);
 });
 
 test('rainfall archive shows UTC daily context and non-attribution caveat', async ({page}) => {
