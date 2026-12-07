@@ -9,7 +9,8 @@
 ## First prototype
 
 - React / TypeScript / Vite with professional multipage design and Lucide React icons
-- MapLibre map, persistent light/dark basemaps, source-backed administrative filters, weather Point/Grid views, user GeoJSON and zipped shapefile preview
+- Map workspace with Event, Weather, Layers and Tools sections; historical rainfall context, editable study overlays, candidate review points and user GeoJSON/shapefile layers
+- MapLibre with persistent light/dark basemaps, source-backed administrative filters, weather Point/Grid views and UTC forecast controls
 - FLOOD view: 2026 historical mapped extent, 30 m XGBoost susceptibility raster tiles, class identification and sourced validation indicators
 - On-demand HAND, TWI, log(SPI), elevation, slope, channel-distance, curvature, vegetation and land-cover predictor overlays
 - Spatial analytics dashboard wired to real computed reach outputs; no example/fake exposure values
@@ -110,12 +111,15 @@ docs/                  Architecture, data contract, caveats
 
 The source-verified ML artifacts from the Practical ML repository are included under `data/ml_2026/` with their source commit and variable mappings documented alongside the data. The Python backend serves transparent, on-demand 30 m susceptibility and terrain-predictor tiles, mapped flood extent geometry and validation summaries. Analytics includes model benchmarks, no-downstream spatial-fold sensitivity, cell/building class validation and a SHAP chart explicitly marked as a pre-ablation artifact. See [Map v0.9 technical notes](docs/MAP_WORKSPACE_V0.9.md).
 
-The dashboard opens directly to the flood study on Esri World Imagery, zooms to
-the event corridor after metadata loads, and shows the historical mapped
-footprint by default. Model susceptibility starts off to keep retrospective
-predictions distinct from observed mapping. Overview has been removed in favor
-of a sourced event brief in the map panel; methods and interpretation
-safeguards remain linked from the Data library.
+The dashboard opens directly to the retrospective Event brief on Esri World
+Imagery, zooms to the event corridor after metadata loads, and shows the
+historical mapped footprint by default. The Layers section lets users adjust
+study overlays and inspect source-coded Damaged/Destroyed records as candidate
+review points. These points are not field-verified damage: their status labels
+are associated with original geometry type and may be biased. The Weather
+section includes Open-Meteo historical rainfall context for the event window;
+it does not attribute or predict flooding. Analytics is split into linked
+Overview, Exposure by Reach, Model Validation and Spatial Pattern views.
 
 The historical model map is **not** a forecast, hydraulic inundation/depth result or substitute for the R-based coverage-aware reach analysis.
 
