@@ -53,7 +53,7 @@ export type FloodDiagnostics = {
   source: { repository: string; commit: string; path: string };
   model_comparison: {
     model: string;
-    metrics: Record<string, { mean: number; std: number }>;
+    metrics: Partial<Record<string, { mean: number; std: number }>>;
   }[];
   susceptibility_classes: {
     id: number;
@@ -87,6 +87,18 @@ export type FloodDiagnostics = {
   };
 };
 
+export function modelMetricRows(
+  diagnostics: FloodDiagnostics,
+  metric: string,
+): { model: string; mean: number; std: number }[] {
+  return diagnostics.model_comparison.flatMap((item) => {
+    const value = item.metrics[metric];
+    return value && Number.isFinite(value.mean) && Number.isFinite(value.std)
+      ? [{ model: item.model, mean: value.mean, std: value.std }]
+      : [];
+  });
+}
+
 async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, { signal });
   if (!response.ok) throw new Error(`Flood study request failed (${response.status})`);
@@ -105,7 +117,10 @@ export const fetchFloodDiagnostics = (signal?: AbortSignal) =>
 export type FloodDisplay = {
   active: boolean;
   showModel: boolean;
+  modelOpacity?: number;
   showFootprint: boolean;
+  footprintOpacity?: number;
+  predictorOpacity?: number;
   predictor: string | null;
   footprint: GeoJSON.FeatureCollection | null;
   bounds: [number, number, number, number] | null;

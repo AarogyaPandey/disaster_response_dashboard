@@ -95,10 +95,16 @@ export default function ExposurePanel({
   map,
   model,
   minCoverage,
+  selectedReach,
+  onSelectedReachChange,
+  suppressPopup = false,
 }: {
   map?: GL;
   model: boolean;
   minCoverage?: number;
+  selectedReach?: string;
+  onSelectedReachChange?: (reachId: string) => void;
+  suppressPopup?: boolean;
 }) {
   const param = new URLSearchParams(location.search);
   const { data, error } = useReport();
@@ -128,8 +134,14 @@ export default function ExposurePanel({
   const [three, tilt] = useState(false),
     [terrain, relief] = useState(false),
     [warning, warn] = useState("");
-  const [selected, select] = useState(param.get("reach") || "");
+  const [internalSelected, setInternalSelected] = useState(param.get("reach") || "");
+  const selected = selectedReach ?? internalSelected;
+  const select = (reachId: string) => {
+    if (selectedReach === undefined) setInternalSelected(reachId);
+    onSelectedReachChange?.(reachId);
+  };
   const popup = useRef<ml.Popup | null>(null);
+  const selectedFeature = useRef<string | null>(null);
   const buildingSourceState = useRef<{
     map: GL | null;
     mode: BuildingColorMode;
@@ -212,6 +224,7 @@ export default function ExposurePanel({
             ? "© UNITAR / UNOSAT"
             : "",
         tolerance: k === "buildings" ? 0.1 : 0.35,
+        ...(k === "reaches" ? { promoteId: "reach_id" } : {}),
       });
     buildingSourceState.current = { map, mode: buildingColorMode };
     add({
@@ -220,15 +233,20 @@ export default function ExposurePanel({
       type: "fill",
       paint: {
         "fill-opacity": [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          9,
-          0.68,
-          13,
-          0.28,
-          16,
-          0.09,
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          0.82,
+          [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            9,
+            0.68,
+            13,
+            0.28,
+            16,
+            0.09,
+          ],
         ],
       },
     });
@@ -323,9 +341,20 @@ export default function ExposurePanel({
       type: "line",
       minzoom: ASSET_DETAIL_ZOOM,
       paint: {
-        "line-color": "#82999f",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 0.4, 15, 0.75],
-        "line-opacity": 0.48,
+        "line-color": "#fffdf8",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 1.5, 15, 2.1, 17, 2.5],
+        "line-opacity": 0.92,
+      },
+    });
+    add({
+      id: "ex-building-outline",
+      source: "ex-buildings",
+      type: "line",
+      minzoom: ASSET_DETAIL_ZOOM,
+      paint: {
+        "line-color": "#172b3d",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 0.8, 15, 1.1, 17, 1.35],
+        "line-opacity": 0.96,
       },
     });
     const fail = (e: { error: Error; sourceId?: string }) => {
@@ -370,6 +399,17 @@ export default function ExposurePanel({
     if (!map || !visibleMap) return;
     const source = map.getSource("ex-reaches") as GeoJSONSource | undefined;
     source?.setData(visibleMap);
+    if (selectedFeature.current)
+      map.removeFeatureState(
+        { source: "ex-reaches", id: selectedFeature.current },
+        "selected",
+      );
+    if (selected)
+      map.setFeatureState(
+        { source: "ex-reaches", id: selected },
+        { selected: true },
+      );
+    selectedFeature.current = selected || null;
     if (selected && !visibleMap.features.some(
       (feature) => feature.properties.reach_id === selected,
     ))
@@ -410,10 +450,15 @@ export default function ExposurePanel({
       blocks: on.buildings && three,
     }))
       map.setLayoutProperty("ex-" + k, "visibility", v ? "visible" : "none");
-    for (const id of ["ex-building-casing", "ex-roads-casing"])
-      if (map.getLayer(id))
-        map.setLayoutProperty(id, "visibility", on.buildings && id === "ex-building-casing" ||
-          on.roads && id === "ex-roads-casing" ? "visible" : "none");
+    for (const id of ["ex-building-casing", "ex-building-outline", "ex-roads-casing"])
+      if (map.getLayer(id)) {
+        const buildingStroke = id !== "ex-roads-casing";
+        map.setLayoutProperty(
+          id,
+          "visibility",
+          (buildingStroke ? on.buildings && !three : on.roads) ? "visible" : "none",
+        );
+      }
     if (map.getLayer("ex-exposedRoads-casing"))
       map.setLayoutProperty(
         "ex-exposedRoads-casing",
@@ -494,7 +539,8 @@ export default function ExposurePanel({
       };
       if (asset) {
         const isBuilding = asset.layer.id === "ex-buildings" ||
-          asset.layer.id === "ex-blocks" || asset.layer.id === "ex-building-casing";
+          asset.layer.id === "ex-blocks" || asset.layer.id === "ex-building-casing" ||
+          asset.layer.id === "ex-building-outline";
         const group = section(isBuilding ? "Building footprint" : "Road segment");
         const fields = document.createElement("dl");
         fields.className = "ex-popup-fields";
@@ -579,6 +625,7 @@ export default function ExposurePanel({
         }
         group.append(fields);
       }
+      if (suppressPopup) return;
       popup.current?.remove();
       popup.current = new ml.Popup({ maxWidth: "280px" })
         .setLngLat(e.lngLat)
@@ -590,11 +637,11 @@ export default function ExposurePanel({
       map.off("click", click);
       popup.current?.remove();
     };
-  }, [map, data, model]);
+  }, [map, data, model, suppressPopup]);
   if (!data) return <p role="status">{error || "Loading river analysis…"}</p>;
   return (
     <section className="ex-panel">
-      <small>26 AUG 2026 · OBSERVED IMPACT</small>
+      <small>2026-08-26 UTC · OBSERVED IMPACT</small>
       <strong>Bhote Koshi–Trishuli</strong>
       <select
         aria-label="Map indicator"

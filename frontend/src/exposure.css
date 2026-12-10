@@ -224,10 +224,10 @@
 .fs-analysis-overlay-row strong {
   overflow-wrap: anywhere;
 }
-.fs-map-page--v9 .fs-layer-panel--national:has(.ex-panel) {
+.fs-map-page--workspace .fs-layer-panel--national:has(.ex-panel) {
   max-height: calc(100% - 125px);
 }
-.fs-map-page--v9 .fs-national-panel-body:has(.ex-panel) {
+.fs-map-page--workspace .fs-national-panel-body:has(.ex-panel) {
   overflow-y: auto;
   min-height: 0;
 }

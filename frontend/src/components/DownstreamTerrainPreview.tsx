@@ -63,8 +63,10 @@ function elevationY(elevation: number, minimum: number): number {
 
 export default function DownstreamTerrainPreview({
   map,
+  selectedDistanceKm,
 }: {
   map?: MapLibreMap;
+  selectedDistanceKm?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const marker = useRef<THREE.Mesh | null>(null);
@@ -106,6 +108,19 @@ export default function DownstreamTerrainPreview({
   const maximumElevation = elevations.length ? Math.max(...elevations) : 0;
   const activePoint = profile?.points[index];
   activePointRef.current = activePoint ?? null;
+
+  useEffect(() => {
+    if (!profile || selectedDistanceKm == null) return;
+    let nearestIndex = 0;
+    for (let pointIndex = 1; pointIndex < profile.points.length; pointIndex += 1) {
+      if (
+        Math.abs(profile.points[pointIndex].distance_km - selectedDistanceKm) <
+        Math.abs(profile.points[nearestIndex].distance_km - selectedDistanceKm)
+      ) nearestIndex = pointIndex;
+    }
+    setIndex(nearestIndex);
+    setPlaying(false);
+  }, [profile, selectedDistanceKm]);
 
   useEffect(() => {
     if (!map) return;

@@ -4,14 +4,22 @@ import {
   BarChart,
   CartesianGrid,
   ErrorBar,
+  Legend,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
+  Scatter,
+  ScatterChart,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { fetchFloodDiagnostics, type FloodDiagnostics } from "../lib/flood";
+import {
+  fetchFloodDiagnostics,
+  modelMetricRows,
+  type FloodDiagnostics,
+} from "../lib/flood";
 
 const metricLabels: Record<string, string> = {
   precision: "Precision",
@@ -44,11 +52,7 @@ export default function FloodResearchInsights() {
   if (error) return <p className="fs-research-error" role="alert">{error}</p>;
   if (!data) return <p className="fs-research-loading" role="status">Loading flood-model diagnostics…</p>;
 
-  const modelMetrics = data.model_comparison.map(item => ({
-    model: item.model,
-    mean: item.metrics[metric]?.mean,
-    std: item.metrics[metric]?.std,
-  })).filter(item => item.mean != null && item.std != null);
+  const modelMetrics = modelMetricRows(data, metric);
   const classRows = data.susceptibility_classes.map(item => ({
     ...item,
     class_label: `${item.id} · ${item.label}`,
@@ -58,7 +62,29 @@ export default function FloodResearchInsights() {
     ...item,
     label: item.feature.replaceAll("_", " "),
   }));
-  const range = metric === "brier" ? [0, 0.12] : [0, 1];
+  const metricValues = modelMetrics.flatMap((item) => [
+    item.mean - item.std,
+    item.mean + item.std,
+  ]);
+  const metricMinimum = metricValues.length ? Math.min(...metricValues) : 0;
+  const metricMaximum = metricValues.length ? Math.max(...metricValues) : 1;
+  const metricPadding = Math.max((metricMaximum - metricMinimum) * 0.12, 0.005);
+  const metricDomain = [
+    Math.max(0, metricMinimum - metricPadding),
+    Math.min(metric === "brier" ? 0.12 : 1, metricMaximum + metricPadding),
+  ];
+  const foldRows = data.no_downstream_spatial_folds.map(item => ({
+    ...item,
+    fold_label: `Fold ${item.fold + 1}`,
+  }));
+  const foldDomain = (values: number[]) => {
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const padding = Math.max((max - min) * 0.15, 0.01);
+    return [Math.max(0, min - padding), Math.min(1, max + padding)];
+  };
+  const prAucDomain = foldDomain(foldRows.map(item => item.pr_auc));
+  const recallDomain = foldDomain(foldRows.map(item => item.recall));
 
   return (
     <section className="fs-research">
@@ -86,21 +112,21 @@ export default function FloodResearchInsights() {
           </div>
           <div className="fs-research-chart">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={modelMetrics} layout="vertical" margin={{ top: 8, right: 24, bottom: 8, left: 12 }}>
-                <CartesianGrid horizontal={false} stroke="#849aa533" />
-                <XAxis type="number" domain={range} tick={{ fontSize: 11 }} />
+              <ScatterChart data={modelMetrics} margin={{ top: 8, right: 24, bottom: 8, left: 12 }}>
+                <CartesianGrid stroke="#849aa533" />
+                <XAxis type="number" dataKey="mean" domain={metricDomain} tick={{ fontSize: 11 }} />
                 <YAxis type="category" dataKey="model" width={125} tick={{ fontSize: 11 }} />
                 <Tooltip
                   contentStyle={{ color: "#173440" }}
                   formatter={(value) => [Number(value).toFixed(4), metricLabels[metric]]}
                 />
-                <Bar dataKey="mean" fill="#178481" radius={[0, 4, 4, 0]} maxBarSize={28}>
+                <Scatter dataKey="mean" name="Mean" fill="#178481">
                   <ErrorBar dataKey="std" direction="x" width={7} stroke="#24456b" />
-                </Bar>
-              </BarChart>
+                </Scatter>
+              </ScatterChart>
             </ResponsiveContainer>
           </div>
-          <small>{metric === "brier" ? "Lower is better." : "Higher is better."} Bars show the reported mean; whiskers show ±1 standard deviation.</small>
+          <small>{metric === "brier" ? "Lower is better." : "Higher is better."} Dots show the reported mean; whiskers show ±1 standard deviation. The axis is zoomed to the observed range.</small>
         </article>
 
         <article className="panel fs-research-card">
@@ -110,19 +136,28 @@ export default function FloodResearchInsights() {
               <p>Held-out fold scores for the no-downstream sensitivity experiment.</p>
             </div>
           </div>
-          <div className="fs-research-chart">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.no_downstream_spatial_folds.map(item => ({ ...item, fold_label: `Fold ${item.fold + 1}` }))}
-                margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
-                <CartesianGrid vertical={false} stroke="#849aa533" />
-                <XAxis dataKey="fold_label" tick={{ fontSize: 10 }} />
-                <YAxis domain={[0.8, 1]} tick={{ fontSize: 11 }} />
-                <Tooltip contentStyle={{ color: "#173440" }}
-                  formatter={(value, name) => [Number(value).toFixed(4), name === "pr_auc" ? "PR-AUC" : "ROC-AUC"]} />
-                <Bar dataKey="pr_auc" name="PR-AUC" fill="#178481" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="roc_auc" name="ROC-AUC" fill="#557ac0" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="fs-research-stability">
+            {[
+              { label: "PR-AUC", key: "pr_auc" as const, domain: prAucDomain },
+              { label: "Recall", key: "recall" as const, domain: recallDomain },
+            ].map(({ label, key, domain }) => (
+              <div className="fs-research-stability-panel" key={key}>
+                <h4>{label}</h4>
+                <div className="fs-research-chart">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={foldRows} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
+                      <CartesianGrid vertical={false} stroke="#849aa533" />
+                      <XAxis dataKey="fold_label" tick={{ fontSize: 9 }} />
+                      <YAxis domain={domain} tick={{ fontSize: 9 }} width={35} />
+                      <Tooltip contentStyle={{ color: "#173440" }}
+                        formatter={(value) => [Number(value).toFixed(4), label]} />
+                      <Line dataKey={key} name={label} stroke="#178481" strokeWidth={2}
+                        dot={{ r: 3 }} isAnimationActive={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            ))}
           </div>
           <small>Separate sensitivity experiment; not the model-comparison table above.</small>
         </article>
@@ -136,26 +171,33 @@ export default function FloodResearchInsights() {
           </div>
           <div className="fs-research-chart">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={classRows} margin={{ top: 8, right: 18, bottom: 8, left: 0 }}>
+              <ScatterChart data={classRows} margin={{ top: 8, right: 18, bottom: 8, left: 0 }}>
                 <CartesianGrid vertical={false} stroke="#849aa533" />
-                <XAxis dataKey="class_label" tick={{ fontSize: 10 }} />
-                <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11 }} />
+                <XAxis type="number" dataKey="mean_probability_pct" domain={[0, 100]}
+                  unit="%" name="Mean susceptibility" tick={{ fontSize: 10 }} />
+                <YAxis type="number" domain={[0, 100]} unit="%" name="Observed share"
+                  tick={{ fontSize: 10 }} />
                 <Tooltip contentStyle={{ color: "#173440" }}
                   formatter={(value, name) => [percent(Number(value)), name]}
                   labelFormatter={(label, payload) => {
                     const row = payload?.[0]?.payload as typeof classRows[number] | undefined;
-                    return row ? `${label} · ${row.area_km2.toFixed(2)} km²` : label;
+                    return row ? `${row.class_label} · ${row.area_km2.toFixed(2)} km²` : label;
                   }} />
-                <Line type="monotone" dataKey="mean_probability_pct" name="Mean modelled susceptibility"
-                  stroke="#557ac0" strokeWidth={2} dot={{ r: 3 }} />
-                <Line type="monotone" dataKey="observed_affected_pct" name="Observed affected cells"
-                  stroke="#e28a45" strokeWidth={2} dot={{ r: 3 }} />
-                <Line type="monotone" dataKey="building_flood_intersected_pct" name="Buildings intersecting mapped flood"
-                  stroke="#178481" strokeWidth={2} dot={{ r: 3 }} />
-              </LineChart>
+                <Legend />
+                <ReferenceLine
+                  segment={[{ x: 0, y: 0 }, { x: 100, y: 100 }]}
+                  stroke="#657987"
+                  strokeDasharray="4 3"
+                  name="Perfect agreement"
+                />
+                <Scatter dataKey="observed_affected_pct" name="Observed affected cells"
+                  fill="#e28a45" />
+                <Scatter dataKey="building_flood_intersected_pct" name="Buildings intersecting mapped flood"
+                  fill="#178481" />
+              </ScatterChart>
             </ResponsiveContainer>
           </div>
-          <small>Cell and building samples have different denominators. Building overlap indicates potential exposure, not verified damage.</small>
+          <small>Cell and building samples have different denominators. The building validation subset uses 8,337 footprints; corridor exposure uses 27,106 assessed buildings. Building overlap indicates potential exposure, not verified damage.</small>
         </article>
 
         <article className="panel fs-research-card">

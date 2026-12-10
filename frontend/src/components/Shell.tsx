@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { BarChart3, Database, Map, Menu, Moon, Snowflake, Sun, Waves, X } from 'lucide-react';
+import { BarChart3, Database, Map, Menu, Moon, Sun, Waves, X } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 
 const links = [
   { to: '/', label: 'Map', icon: Map, end: true },
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { to: '/data', label: 'Data library', icon: Database },
-  { to: '/glaciers', label: 'Glacier Watch', icon: Snowflake }
+  { to: '/data', label: 'Data library', icon: Database }
 ];
 
 export default function Shell() {

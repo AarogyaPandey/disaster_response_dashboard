@@ -46,6 +46,24 @@ const defaultFloodEvent = {
   layers:{footprint:{source:'HOT historical flood extent'}},
   classes:[{id:1,name:'Very low',color:'#4b94bd',range:'[0,.2)',area_km2:61.66,n_cells:68512}]
 };
+const analyticsReport = {
+  map:{type:'FeatureCollection',features:['R001','R010'].map((reach_id,index) => ({
+    type:'Feature',
+    geometry:regionPolygon,
+    properties:{
+      reach_id,area_ha:12.5,coverage_pct:90,buildings_exposed:30+index,
+      roads_exposed_km:4.2,building_exposure_pct:32+index,
+      road_exposure_pct:21,local_i:0.1,local_q:0.4,local_p:0.5,
+      cluster:'Not significant',channel_km:index*5,observed_buildings:100,
+      observed_road_km:20,neighbours:1,focus_lon:85.25,focus_lat:27.9
+    }
+  }))},
+  summary:{
+    coverage_pct:91.8,covered_reaches:2,observed_buildings:200,
+    exposed_buildings:61,exposed_road_km:8.4,impact_ha:25,
+    global:{statistic:0.02,p:0.55,n:2,expected:-0.5,permutations:9999}
+  }
+};
 
 async function mockServices(page) {
   await page.route('**/styles/fiord*', route => route.fulfill({
@@ -86,6 +104,20 @@ async function mockServices(page) {
   });
   await page.route('**/api/weather/nepal?*', route => route.fulfill({
     status:200,contentType:'application/json',body:JSON.stringify(weatherNational)
+  }));
+  await page.route('**/api/weather/historical?*', route => route.fulfill({
+    status:200,contentType:'application/json',
+    body:JSON.stringify({
+      source:'Open-Meteo Historical Weather API',
+      interpretation:'Reanalysis context only; not causal attribution.',
+      data:{
+        hourly:{
+          time:['2026-08-20T00:00','2026-08-20T01:00','2026-08-21T00:00'],
+          precipitation:[0.2,0.3,1.1]
+        },
+        hourly_units:{precipitation:'mm'}
+      }
+    })
   }));
   await page.route('**/api/weather/frame?*', route => {
     const q=new URL(route.request().url()).searchParams;
@@ -155,7 +187,8 @@ test('theme and satellite switching preserve live weather and uploaded geometry'
   });
   await expect(page.getByText('test-boundary.geojson')).toBeVisible();
   await page.getByRole('link',{name:'Map',exact:true}).click();
-  await page.getByRole('tab',{name:'MONITOR'}).click();
+  await page.getByRole('button',{name:'Weather'}).click();
+  await page.getByRole('tab',{name:'Monitor'}).click();
   await expect.poll(()=>userLayerCount(page),{timeout:20000}).toBeGreaterThan(0);
 
   await page.getByRole('button',{name:'Switch to dark mode'}).click();
@@ -190,7 +223,7 @@ test('searchable geographic drawer and forecast time slider update point and gri
   await page.getByRole('option',{name:'Bagmati'}).click();
   await expect.poll(() => hasLayer(page,'fs-admin-selected-outline')).toBe(true);
   await expect.poll(() => page.getByText('Selected area weather').count()).toBe(1);
-  await page.getByRole('tab',{name:'FORECAST'}).click();
+  await page.getByRole('tab',{name:'Forecast'}).click();
   await expect(page.locator('input[aria-label="Forecast hour"]')).toBeVisible();
   const range=page.locator('input[aria-label="Forecast hour"]');
   await range.focus(); await range.press('ArrowRight');
@@ -209,7 +242,8 @@ test('default dashboard opens on satellite centered on the historical flood corr
   await mockServices(page);
   await mockDefaultFloodStudy(page);
   await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
-  await expect(page.getByRole('tab',{name:'FLOOD'})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('button',{name:'Event'})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('heading',{name:'Event brief'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Bhotekoshi–Trishuli 2026'})).toBeVisible();
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('fs-base-layer-satellite','visibility')))
@@ -291,7 +325,7 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
   const errors=[];
   page.on('pageerror', error=>errors.push(error.message));
   await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
-  await page.getByRole('tab',{name:'FLOOD'}).click();
+  await page.getByRole('button',{name:'Event'}).click();
   await expect(page.getByText('Bhotekoshi–Trishuli 2026')).toBeVisible();
   await expect(page.getByText('0.963')).toBeVisible();
   await expect(page.getByText('1,384')).toBeVisible();
@@ -364,15 +398,28 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
     .toBe(false);
   expect(await page.evaluate(() =>
     window.__floodscopeMap?.getPaintProperty('ex-building-casing','line-color')))
-    .toBe('#82999f');
+    .toBe('#fffdf8');
   expect(await page.evaluate(() =>
     window.__floodscopeMap?.getPaintProperty('ex-building-casing','line-opacity')))
-    .toBeLessThan(0.9);
+    .toBeGreaterThan(0.9);
+  expect(await page.evaluate(() =>
+    window.__floodscopeMap?.getPaintProperty('ex-building-outline','line-color')))
+    .toBe('#172b3d');
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-building-outline','visibility')))
+    .toBe('none');
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-building-casing','visibility')))
+    .toBe('none');
   await page.getByRole('button',{name:'Return to 2D'}).click();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-building-outline','visibility')))
+    .toBe('visible');
   await page.getByRole('button',{name:'Switch to dark mode'}).click();
   expect(await hasLayer(page,'fs-flood-classes')).toBe(true);
   expect(await hasLayer(page,'fs-historical-footprint-line')).toBe(true);
-  await page.getByRole('tab',{name:'MONITOR'}).click();
+  await page.getByRole('button',{name:'Weather'}).click();
+  await page.getByRole('tab',{name:'Monitor'}).click();
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
     .toBe('none');
@@ -414,4 +461,58 @@ test('terrain predictor remains visible when retrospective event metadata is una
   await expect.poll(()=>hasLayer(page,'fs-flood-predictor'),{timeout:12000}).toBe(true);
   await expect(page.getByRole('link',{name:'Explore model validation'}))
     .toHaveAttribute('href','/analytics');
+});
+
+test('candidate status points are toggleable and inspectable with their provenance caveat', async ({page}) => {
+  await mockServices(page);
+  await mockDefaultFloodStudy(page);
+  await page.route('**/api/exposure/layers/observed-status', route => route.fulfill({
+    status:200,contentType:'application/geo+json',
+    body:JSON.stringify({type:'FeatureCollection',features:[{
+      type:'Feature',
+      geometry:{type:'Point',coordinates:[85.25,27.9]},
+      properties:{id:'candidate-1',status:'Damaged',source_geo:'Polygon',suscepti_1:'High'}
+    }]})
+  }));
+  await page.goto('http://127.0.0.1:5173/?layers=1',{waitUntil:'domcontentloaded'});
+  await expect(page.getByRole('heading',{name:'Layers'})).toBeVisible();
+  const toggle=page.getByRole('checkbox',{name:'Show candidate review points'});
+  await expect(toggle).toBeEnabled();
+  await toggle.check();
+  await expect.poll(() => page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('fs-candidate-review-points','visibility')))
+    .toBe('visible');
+  const clickPoint=await page.evaluate(() => {
+    const map=window.__floodscopeMap;
+    const projected=map.project([85.25,27.9]);
+    const bounds=map.getCanvas().getBoundingClientRect();
+    return {x:bounds.left+projected.x,y:bounds.top+projected.y};
+  });
+  await page.mouse.click(clickPoint.x,clickPoint.y);
+  await expect(page.getByRole('heading',{name:'Candidate review location'})).toBeVisible();
+  await expect(page.getByText('Source-coded status')).toBeVisible();
+  await expect(page.getByText('Damaged')).toBeVisible();
+  await expect(page.getByText(/not field-verified damage/i)).toBeVisible();
+  const inspectorBounds=await page.getByRole('complementary',{name:'Map feature inspector'}).boundingBox();
+  const filterBounds=await page.getByRole('group',{name:'Geographic filter'}).boundingBox();
+  expect(inspectorBounds.x+inspectorBounds.width).toBeLessThanOrEqual(filterBounds.x);
+});
+
+test('rainfall archive shows UTC daily context and non-attribution caveat', async ({page}) => {
+  await mockServices(page);
+  await page.goto('http://127.0.0.1:5173/?archive=1',{waitUntil:'domcontentloaded'});
+  await expect(page.getByRole('tab',{name:'Rainfall archive'})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('heading',{name:'Rainfall around 26 August 2026'})).toBeVisible();
+  await expect(page.getByText(/does not attribute or predict flooding/i)).toBeVisible();
+});
+
+test('spatial-pattern reach links synchronize the reach map selection', async ({page}) => {
+  await page.route('**/api/exposure', route => route.fulfill({
+    status:200,contentType:'application/json',body:JSON.stringify(analyticsReport)
+  }));
+  await page.goto('http://127.0.0.1:5173/analytics/spatial-pattern',{waitUntil:'domcontentloaded'});
+  await page.getByRole('link',{name:'R010'}).click();
+  await expect(page).toHaveURL(/\/analytics\/exposure\?reach=R010$/);
+  await expect(page.getByRole('combobox',{name:'Zoom to reach'})).toHaveValue('R010');
+  await expect(page.getByRole('heading',{name:'R010 · reach details'})).toBeVisible();
 });

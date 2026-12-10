@@ -4,10 +4,14 @@ import "../exposure.css";
 export const indicators = {
   building_exposure_pct: ["Building exposure", "%"],
   road_exposure_pct: ["Road exposure", "%"],
+  road_asset_exposure_pct: ["Road-way exposure", "%"],
   buildings_exposed: ["Exposed buildings", ""],
   roads_exposed_km: ["Exposed roads", "km"],
   area_ha: ["Mapped impact", "ha"],
   coverage_pct: ["Analysis coverage", "%"],
+  buildings_exposed_per_channel_km: ["Buildings per river km", ""],
+  impact_ha_per_channel_km: ["Impact per river km", "ha/km"],
+  roads_exposed_km_per_channel_km: ["Exposed road per river km", "km/km"],
   local_i: ["Local Moran’s I", ""],
   local_q: ["Adjusted local p", ""],
 } as const;
@@ -20,11 +24,27 @@ export type Row = Reach & {
   channel_km: number;
   observed_buildings: number | null;
   observed_road_km: number | null;
+  road_assets_assessed: number | null;
+  road_assets_exposed: number | null;
+  road_asset_exposure_pct: number | null;
+  building_exposure_ci_lower_pct: number | null;
+  building_exposure_ci_upper_pct: number | null;
+  road_asset_exposure_ci_lower_pct: number | null;
+  road_asset_exposure_ci_upper_pct: number | null;
+  buildings_exposed_per_channel_km: number | null;
+  impact_ha_per_channel_km: number | null;
+  roads_exposed_km_per_channel_km: number | null;
+  elevation_mean_m: number | null;
+  elevation_min_m: number | null;
+  elevation_max_m: number | null;
+  slope_mean_deg: number | null;
+  valley_width_mean_m: number | null;
+  channel_gradient_mean: number | null;
   neighbours: number;
   focus_lon: number | null;
   focus_lat: number | null;
 };
-type Report = {
+export type Report = {
   map: GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon, Row>;
   summary: {
     coverage_pct: number;
@@ -42,6 +62,44 @@ type Report = {
     };
   };
 };
+
+export type ReachWeather = {
+  reach_id: string;
+  start_date: string;
+  end_date: string;
+  event_date: string;
+  source: string;
+  time_zone: string;
+  interpretation: string;
+  data: {
+    hourly_units: {
+      time: string;
+      precipitation: string;
+      temperature_2m: string;
+    };
+    hourly: {
+      time: string[];
+      precipitation: (number | null)[];
+      temperature_2m: (number | null)[];
+    };
+  };
+};
+
+export async function fetchReachWeather(
+  reachId: string,
+  signal: AbortSignal,
+): Promise<ReachWeather> {
+  const response = await fetch(
+    `/api/exposure/reaches/${encodeURIComponent(reachId)}/weather`,
+    { signal },
+  );
+  const payload = await response.json() as ReachWeather & { detail?: string };
+  if (!response.ok) {
+    throw new Error(payload.detail || `Reach weather request failed (${response.status}).`);
+  }
+  return payload;
+}
+
 export function useReport() {
   const [data, set] = useState<Report>(),
     [error, fail] = useState("");
@@ -59,6 +117,122 @@ export function useReport() {
     return () => c.abort();
   }, []);
   return { data, error };
+}
+
+export type CoverageSensitivity = {
+  threshold: number;
+  reachCount: number;
+  topByShare: string | null;
+  topByCount: string | null;
+  shareAgreement: number | null;
+  countAgreement: number | null;
+  shareTopChanged: boolean;
+  countTopChanged: boolean;
+};
+
+type RankedReach = Pick<
+  Row,
+  "reach_id" | "coverage_pct" | "building_exposure_pct" | "buildings_exposed"
+>;
+
+function rankValues(rows: RankedReach[], key: "building_exposure_pct" | "buildings_exposed") {
+  const sorted = rows
+    .filter((row) => row[key] != null && Number.isFinite(row[key]))
+    .sort((a, b) => (a[key] as number) - (b[key] as number));
+  const ranks = new Map<string, number>();
+  for (let start = 0; start < sorted.length;) {
+    let end = start + 1;
+    while (end < sorted.length && sorted[end][key] === sorted[start][key]) end += 1;
+    const averageRank = (start + 1 + end) / 2;
+    for (let index = start; index < end; index += 1) {
+      ranks.set(sorted[index].reach_id, averageRank);
+    }
+    start = end;
+  }
+  return ranks;
+}
+
+function rankAgreement(
+  baseline: RankedReach[],
+  comparison: RankedReach[],
+  key: "building_exposure_pct" | "buildings_exposed",
+): number | null {
+  const comparisonIds = new Set(comparison.map((row) => row.reach_id));
+  const comparisonById = new Map(comparison.map((row) => [row.reach_id, row]));
+  const common = baseline.filter((row) =>
+    comparisonIds.has(row.reach_id) &&
+    row[key] != null &&
+    comparisonById.get(row.reach_id)?.[key] != null
+  );
+  if (common.length < 2) return null;
+  const left = rankValues(common, key);
+  const right = rankValues(common.flatMap((row) => {
+    const match = comparisonById.get(row.reach_id);
+    return match ? [match] : [];
+  }), key);
+  const leftValues = common.map((row) => left.get(row.reach_id)!);
+  const rightValues = common.map((row) => right.get(row.reach_id)!);
+  const leftMean = leftValues.reduce((sum, value) => sum + value, 0) / common.length;
+  const rightMean = rightValues.reduce((sum, value) => sum + value, 0) / common.length;
+  const numerator = leftValues.reduce(
+    (sum, value, index) => sum + (value - leftMean) * (rightValues[index] - rightMean),
+    0,
+  );
+  const leftVariance = leftValues.reduce((sum, value) => sum + (value - leftMean) ** 2, 0);
+  const rightVariance = rightValues.reduce((sum, value) => sum + (value - rightMean) ** 2, 0);
+  if (!leftVariance || !rightVariance) return null;
+  return Math.round((numerator / Math.sqrt(leftVariance * rightVariance)) * 100) / 100;
+}
+
+export function coverageSensitivity(rows: RankedReach[]): CoverageSensitivity[] {
+  const thresholds = [50, 75, 90];
+  const eligibleAt = (threshold: number) =>
+    rows.filter((row) => (row.coverage_pct ?? 0) >= threshold);
+  const baseline = eligibleAt(thresholds[0]);
+  const top = (values: RankedReach[], key: "building_exposure_pct" | "buildings_exposed") =>
+    [...values]
+      .filter((row) => row[key] != null && Number.isFinite(row[key]))
+      .sort((a, b) => (b[key] as number) - (a[key] as number))[0]?.reach_id ?? null;
+  const baselineShare = top(baseline, "building_exposure_pct");
+  const baselineCount = top(baseline, "buildings_exposed");
+
+  return thresholds.map((threshold) => {
+    const eligible = eligibleAt(threshold);
+    const topByShare = top(eligible, "building_exposure_pct");
+    const topByCount = top(eligible, "buildings_exposed");
+    return {
+      threshold,
+      reachCount: eligible.length,
+      topByShare,
+      topByCount,
+      shareAgreement: threshold === thresholds[0]
+        ? 1
+        : rankAgreement(baseline, eligible, "building_exposure_pct"),
+      countAgreement: threshold === thresholds[0]
+        ? 1
+        : rankAgreement(baseline, eligible, "buildings_exposed"),
+      shareTopChanged: topByShare !== baselineShare,
+      countTopChanged: topByCount !== baselineCount,
+    };
+  });
+}
+
+export function wilsonInterval(successes: number, total: number): { lower: number; upper: number } | null {
+  if (!Number.isInteger(successes) || !Number.isInteger(total) || successes < 0 || successes > total) {
+    throw new RangeError("Wilson interval requires valid integer counts.");
+  }
+  if (total === 0) return null;
+
+  const z = 1.959963984540054;
+  const p = successes / total;
+  const zSquared = z * z;
+  const denominator = 1 + zSquared / total;
+  const center = (p + zSquared / (2 * total)) / denominator;
+  const halfWidth = z * Math.sqrt(p * (1 - p) / total + zSquared / (4 * total * total)) / denominator;
+  return {
+    lower: Math.max(0, center - halfWidth) * 100,
+    upper: Math.min(1, center + halfWidth) * 100,
+  };
 }
 export const value = (r: Row, k: Key) =>
   r[k] == null

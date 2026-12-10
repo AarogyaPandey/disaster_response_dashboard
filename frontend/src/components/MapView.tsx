@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import maplibregl, { type GeoJSONSource, type Map as MapInstance } from 'maplibre-gl';
+import maplibregl, {
+  type GeoJSONSource,
+  type Map as MapInstance,
+  type VisibilitySpecification,
+} from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Check, CloudSun, Compass, Crosshair, Layers3, Minus, Mountain, Navigation2, Plus, Ruler, RotateCcw, X } from 'lucide-react';
+import { Navigation2 } from 'lucide-react';
+import MapTools from './map/MapTools';
+import useCandidateReviewLayer from './map/useCandidateReviewLayer';
 import { weatherLegend, type WeatherVariable, type WeatherView } from '../lib/nepal-weather';
 import { useWorkspace, type SavedLayer } from '../context/WorkspaceContext';
 import type { AdminRegion } from '../lib/admin';
 import type { FloodDisplay } from '../lib/flood';
-import { formatMeasure, lineLengthMeters, niceScale, polygonAreaSqMeters,
+import { lineLengthMeters, niceScale, polygonAreaSqMeters,
   segmentLengthMeters, type LngLatPair } from '../lib/geometry';
 
 export type Basemap = 'osm' | 'topographic' | 'positron' | 'liberty' | 'bright' | 'satellite';
@@ -19,6 +25,19 @@ export type WeatherOverlay = {
 export type NationalBoundaries = {
   provinces: GeoJSON.FeatureCollection;
   national: GeoJSON.FeatureCollection;
+};
+export type CandidateReviewPointProperties = {
+  id?: string;
+  status: "Damaged" | "Destroyed";
+  source_geo?: string;
+  suscepti_1?: string;
+  [key: string]: unknown;
+};
+export type MapIdentifySelection = {
+  layer: string;
+  coordinates: [number, number];
+  properties: Record<string, unknown>;
+  error?: string;
 };
 type RasterConfig = { url: string; attribution: string; maxzoom: number };
 const OSM_CREDIT = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
@@ -114,21 +133,30 @@ type Props = {
   nationalBoundaries?: NationalBoundaries | null;
   adminRegion?: AdminRegion | null;
   floodDisplay?: FloodDisplay | null;
+  candidateReviewPoints?: GeoJSON.FeatureCollection<
+    GeoJSON.Point,
+    CandidateReviewPointProperties
+  > | null;
+  showCandidateReviewPoints?: boolean;
+  onIdentify?: (selection: MapIdentifySelection) => void;
   onOpenBasemaps?: () => void;
   onOpenWeather?: () => void;
   onMeasureStart?: () => void;
+  measureRequest?: number;
 };
 
 export default function MapView({
   onReady, height = 440, fullBleed = false, basemap = 'osm', layers = [], weatherOverlay = null,
   adminRegion = null, nationalBoundaries = null, floodDisplay = null,
-  onOpenBasemaps, onOpenWeather, onMeasureStart
+  candidateReviewPoints = null, showCandidateReviewPoints = false, onIdentify,
+  onOpenBasemaps, onOpenWeather, onMeasureStart, measureRequest = 0
 }: Props) {
   const { theme } = useWorkspace();
   const mount = useRef<HTMLDivElement>(null);
   const map = useRef<MapInstance | null>(null);
   const weatherRef = useRef<WeatherOverlay | null>(weatherOverlay);
   const floodRef = useRef<FloodDisplay | null>(floodDisplay);
+  const identifyRef = useRef(onIdentify);
   const predictorRef = useRef<string | null>(null);
   const floodSync = useRef<() => void>(() => {});
   const wasFloodActive = useRef(false);
@@ -140,7 +168,10 @@ export default function MapView({
   const terrainEnabledRef = useRef(false);
   const terrainSyncRef = useRef<() => void>(() => {});
   const nationalSyncRef = useRef<() => void>(() => {});
-  const nativeStyleLayers = useRef<Array<{ id: string; originalVisibility: string }>>([]);
+  const nativeStyleLayers = useRef<Array<{
+    id: string;
+    originalVisibility: VisibilitySpecification;
+  }>>([]);
   const readyRef = useRef(false);
   const regionSync = useRef<() => void>(() => {});
   const lastRegionKey = useRef<string | null>(null);
@@ -162,16 +193,20 @@ export default function MapView({
   const [hover, setHover] = useState<LngLatPair | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [status, setStatus] = useState({ latitude: 28.06, longitude: 85.33, zoom: 9, mpp: 100 });
+  const [mapInstance, setMapInstance] = useState<MapInstance>();
   const lastMouse = useRef(0);
+  const lastMeasureRequest = useRef(0);
 
   measureRef.current = { mode: measureMode, points, hover, drawing };
   activeLayers.current = layers;
   weatherRef.current = weatherOverlay;
   floodRef.current = floodDisplay;
+  identifyRef.current = onIdentify;
   regionRef.current = adminRegion;
   nationalRef.current = nationalBoundaries;
   baseRef.current = { theme, basemap };
   darkRef.current = theme === 'dark';
+  useCandidateReviewLayer(mapInstance, candidateReviewPoints, showCandidateReviewPoints);
 
   /** A fixed MapLibre style keeps weather, uploads and boundaries mounted. */
   const syncBase = () => {
@@ -283,6 +318,7 @@ export default function MapView({
     const extentLine = 'fs-historical-footprint-line';
     const predictorId = layer?.predictor ?? null;
     const showModel = Boolean(layer?.active && layer.showModel);
+    const footprintOpacity = layer?.footprintOpacity ?? (showModel ? .035 : .17);
     if (predictorRef.current !== predictorId) {
       if (instance.getLayer(predictorRaster)) instance.removeLayer(predictorRaster);
       if (instance.getSource(predictorSource)) instance.removeSource(predictorSource);
@@ -302,12 +338,20 @@ export default function MapView({
         instance.getLayer('fs-province-lines') ? 'fs-province-lines' : undefined;
       instance.addLayer({
         id: predictorRaster, type: 'raster', source: predictorSource,
-        paint: { 'raster-opacity': .78, 'raster-resampling': 'nearest' }
+        paint: {
+          'raster-opacity': layer?.predictorOpacity ?? .78,
+          'raster-resampling': 'nearest',
+        }
       }, before);
     }
     if (instance.getLayer(predictorRaster)) {
       instance.setLayoutProperty(predictorRaster, 'visibility',
         layer?.active && predictorId ? 'visible' : 'none');
+      instance.setPaintProperty(
+        predictorRaster,
+        'raster-opacity',
+        layer?.predictorOpacity ?? .78,
+      );
     }
     if (showModel) {
       if (!instance.getSource(source)) instance.addSource(source, {
@@ -324,6 +368,11 @@ export default function MapView({
     if (instance.getLayer(raster)) {
       instance.setLayoutProperty(raster, 'visibility',
         showModel ? 'visible' : 'none');
+      instance.setPaintProperty(
+        raster,
+        'raster-opacity',
+        layer?.modelOpacity ?? .96,
+      );
     }
     if (layer?.active && layer.footprint) {
       const existing = instance.getSource(extentSource) as GeoJSONSource | undefined;
@@ -331,7 +380,7 @@ export default function MapView({
       else instance.addSource(extentSource,{type:'geojson',data:layer.footprint});
       if (!instance.getLayer(extentFill)) instance.addLayer({
         id:extentFill,type:'fill',source:extentSource,
-        paint:{'fill-color':'#167cbb','fill-opacity':showModel ? .035 : .17}
+        paint:{'fill-color':'#167cbb','fill-opacity':footprintOpacity}
       });
       if (!instance.getLayer(extentLine)) instance.addLayer({
         id:extentLine,type:'line',source:extentSource,
@@ -339,7 +388,7 @@ export default function MapView({
       });
     }
     if (instance.getLayer(extentFill)) {
-      instance.setPaintProperty(extentFill,'fill-opacity',showModel ? .035 : .17);
+      instance.setPaintProperty(extentFill,'fill-opacity',footprintOpacity);
     }
     for (const id of [extentFill, extentLine]) {
       if (instance.getLayer(id)) instance.setLayoutProperty(id,'visibility',
@@ -513,6 +562,7 @@ export default function MapView({
       window.clearTimeout(fallback);
       onReady?.(instance);
       readyRef.current = true;
+      setMapInstance(instance);
       syncedIds.current = [];
       baseSyncRef.current();
       terrainSyncRef.current();
@@ -579,17 +629,55 @@ export default function MapView({
         }
         return;
       }
+      if (instance.getLayer("fs-candidate-review-points")) {
+        const point = instance.queryRenderedFeatures(event.point, {
+          layers: ["fs-candidate-review-points"],
+        })[0];
+        if (point) {
+          identifyRef.current?.({
+            layer: "Candidate review location",
+            coordinates: [event.lngLat.lng, event.lngLat.lat],
+            properties: point.properties ?? {},
+          });
+          return;
+        }
+      }
       const interactive = ['ex-buildings','ex-blocks','ex-roads','ex-exposedRoads','ex-reaches'].filter(id=>instance.getLayer(id));
-      if(interactive.length && instance.queryRenderedFeatures(event.point,{layers:interactive}).length && !floodRef.current?.showModel) return;
+      const selectedAsset = interactive.length
+        ? instance.queryRenderedFeatures(event.point, { layers: interactive })[0]
+        : undefined;
+      if (selectedAsset && identifyRef.current) {
+        identifyRef.current({
+          layer: selectedAsset.layer.id,
+          coordinates: [event.lngLat.lng, event.lngLat.lat],
+          properties: selectedAsset.properties ?? {},
+        });
+        return;
+      }
+      if(selectedAsset && !floodRef.current?.showModel) return;
       const study = floodRef.current;
       if (study?.active && study.showModel && instance.getLayer('fs-flood-classes')) {
         const {lng,lat} = event.lngLat;
         void fetch(`/api/flood/identify?lon=${lng.toFixed(7)}&lat=${lat.toFixed(7)}`)
-          .then(response => response.ok ? response.json() as Promise<{
+          .then(async response => {
+            if (!response.ok) throw new Error(`Flood identify failed (${response.status})`);
+            return await response.json() as {
             within_model_domain: boolean; label?: string; probability_band?: string;
-          }> : null)
+            };
+          })
           .then(result => {
-            if (!result?.within_model_domain || !floodRef.current?.active) return;
+            if (!floodRef.current?.active) return;
+            if (identifyRef.current) {
+              identifyRef.current({
+                layer: "Flood susceptibility",
+                coordinates: [lng, lat],
+                properties: result.within_model_domain
+                  ? { label: result.label, probability_band: result.probability_band }
+                  : { message: "No model estimate is available at this location." },
+              });
+              return;
+            }
+            if (!result.within_model_domain) return;
             const root=document.createElement('div');
             root.className='fs-popup-content';
             const title=document.createElement('strong');
@@ -601,7 +689,14 @@ export default function MapView({
             root.append(title,detail,note);
             new maplibregl.Popup({maxWidth:'265px',closeOnClick:true})
               .setLngLat([lng,lat]).setDOMContent(root).addTo(instance);
-          }).catch(() => { /* do not interrupt the map when a tile query fails */ });
+          }).catch((cause: unknown) => {
+            if (identifyRef.current) identifyRef.current({
+              layer: "Flood susceptibility",
+              coordinates: [lng, lat],
+              properties: {},
+              error: cause instanceof Error ? cause.message : "Flood identify failed.",
+            });
+          });
         return;
       }
       const weatherPick = weatherRef.current;
@@ -609,6 +704,14 @@ export default function MapView({
         const weatherFeature = instance.queryRenderedFeatures(event.point, { layers: ['fs-npl-point-circles'] })[0];
         if (weatherFeature) {
           const props = weatherFeature.properties || {};
+          if (identifyRef.current) {
+            identifyRef.current({
+              layer: props.estimate ? "Interpolated weather estimate" : "Open-Meteo sample",
+              coordinates: [event.lngLat.lng, event.lngLat.lat],
+              properties: props,
+            });
+            return;
+          }
           const root = document.createElement('div');
           root.className = 'fs-popup-content';
           const title = document.createElement('strong');
@@ -627,6 +730,14 @@ export default function MapView({
       if (!selectable.length) return;
       const feature = instance.queryRenderedFeatures(event.point, { layers: selectable })[0];
       if (!feature) return;
+      if (identifyRef.current) {
+        identifyRef.current({
+          layer: feature.layer.id,
+          coordinates: [event.lngLat.lng, event.lngLat.lat],
+          properties: feature.properties ?? {},
+        });
+        return;
+      }
       const root = document.createElement('div');
       root.className = 'fs-popup-content';
       const heading = document.createElement('strong');
@@ -753,6 +864,22 @@ export default function MapView({
   const closeMeasure = () => {
     setMeasureMode(null); setPoints([]); setHover(null); setDrawing(false);
   };
+  const toggleTerrain = () => {
+    const next = !terrain3d;
+    terrainEnabledRef.current = next;
+    setTerrain3d(next);
+    terrainSyncRef.current();
+    map.current?.easeTo({
+      pitch: next ? 53 : 0,
+      bearing: next ? -12 : 0,
+      duration: 500,
+    });
+  };
+  useEffect(() => {
+    if (!measureRequest || measureRequest === lastMeasureRequest.current) return;
+    lastMeasureRequest.current = measureRequest;
+    start('distance');
+  }, [measureRequest]);
   const enough = measureMode === 'distance' ? points.length >= 2 : points.length >= 3;
   const visualPoints = drawing && hover && points.length ? [...points, hover] : points;
   const measureValue = measureMode === 'area'
@@ -762,66 +889,24 @@ export default function MapView({
   return <div className={`map-shell fs-map-canvas-shell ${fullBleed ? 'map-shell--full' : ''}`}
     style={fullBleed ? undefined : { height } as CSSProperties}>
     <div ref={mount} className="map-canvas" aria-label="Interactive Nepal weather and geographic map"/>
-    <div className="fs-map-toolbar" role="group" aria-label="Map tools">
-      {onOpenBasemaps && <button type="button" aria-label="Select basemap" title="Base layers"
-        onClick={() => { closeMeasure(); onOpenBasemaps(); }}><Layers3 size={20}/></button>}
-      {onOpenWeather && <button type="button" aria-label="Current weather" title="Monitor weather"
-        onClick={() => { closeMeasure(); onOpenWeather(); }}><CloudSun size={19}/></button>}
-      <button type="button" title="Measure" aria-label="Measure distance or area"
-        aria-pressed={measureMode !== null}
-        onClick={() => { if (measureMode) closeMeasure(); else { onMeasureStart?.(); start('distance'); } }}><Ruler size={19}/></button>
-      <span className="fs-tool-divider"/>
-      <button type="button" title="Zoom to study extent" aria-label="Zoom to study extent"
-        onClick={() => {
-          const instance = map.current;
-          if (!instance) return;
-          const width = instance.getCanvas().clientWidth;
-          instance.fitBounds(NEPAL, { padding: {
-            top: 65, bottom: 85, left: Math.min(345, Math.round(width * 0.22)),
-            right: Math.min(85, Math.round(width * 0.09))
-          }, duration: 500 });
-        }}><Crosshair size={19}/></button>
-      <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => map.current?.zoomIn()}><Plus size={19}/></button>
-      <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => map.current?.zoomOut()}><Minus size={19}/></button>
-      <span className="fs-tool-divider"/>
-      <button type="button" title="North" aria-label="Reset north" onClick={() => map.current?.resetNorth()}><Compass size={19}/></button>
-      <button type="button"
-        title={terrain3d ? 'Return to 2D terrain' : 'Enable 3D terrain'}
-        aria-label={terrain3d ? 'Return to 2D terrain' : 'Enable 3D terrain'}
-        aria-pressed={terrain3d}
-        onClick={() => {
-          const next = !terrain3d;
-          terrainEnabledRef.current = next;
-          setTerrain3d(next);
-          terrainSyncRef.current();
-          map.current?.easeTo({
-            pitch: next ? 53 : 0,
-            bearing: next ? -12 : 0,
-            duration: 500
-          });
-        }}><Mountain size={19}/></button>
-    </div>
-    {measureMode && <div className="fs-measure-panel" role="region" aria-label="Map measurement">
-      <div className="fs-measure-title"><strong>Measure</strong>
-        <button type="button" aria-label="Close measurement" onClick={closeMeasure}><X size={17}/></button>
-      </div>
-      <div className="fs-measure-modes">
-        <button type="button" className={measureMode === 'distance' ? 'selected' : ''}
-          aria-pressed={measureMode === 'distance'} onClick={() => start('distance')}>Distance</button>
-        <button type="button" className={measureMode === 'area' ? 'selected' : ''}
-          aria-pressed={measureMode === 'area'} onClick={() => start('area')}>Area</button>
-      </div>
-      <div className="fs-measure-result"><small>{measureMode === 'distance' ? 'Total length' : 'Surface area'}</small>
-        <strong>{formatMeasure(measureValue, measureMode)}</strong></div>
-      <div className="fs-measure-note">{drawing ? 'Click on the map to add points.' : 'Measurement complete.'}</div>
-      <div className="fs-measure-actions">
-        <button type="button" onClick={() => { setPoints(prev => prev.slice(0, -1)); setDrawing(true); }}>
-          <RotateCcw size={14}/> Undo</button>
-        <button type="button" onClick={() => start(measureMode)}>Clear</button>
-        <button type="button" className="fs-measure-done" disabled={!enough || !drawing}
-          onClick={() => { setDrawing(false); setHover(null); }}><Check size={14}/> Done</button>
-      </div>
-    </div>}
+    <MapTools
+      map={mapInstance}
+      onOpenBasemaps={onOpenBasemaps}
+      onOpenWeather={onOpenWeather}
+      onMeasureStart={onMeasureStart}
+      measureMode={measureMode}
+      points={points}
+      drawing={drawing}
+      enough={enough}
+      measureValue={measureValue}
+      terrain3d={terrain3d}
+      onToggleTerrain={toggleTerrain}
+      startMeasure={start}
+      closeMeasure={closeMeasure}
+      undoPoint={() => { setPoints(previous => previous.slice(0, -1)); setDrawing(true); }}
+      clearMeasure={() => measureMode && start(measureMode)}
+      finishMeasure={() => { setDrawing(false); setHover(null); }}
+    />
     <div className="fs-map-status" role="status">
       <span>Zoom extent <strong>{status.zoom.toFixed(1)}</strong></span>
       <i/>
