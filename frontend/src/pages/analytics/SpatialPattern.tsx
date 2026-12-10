@@ -29,12 +29,15 @@ export default function SpatialPattern() {
               <div><span>Eligible reaches</span><strong>{global.n}</strong></div>
               <div><span>Permutations</span><strong>{fmt(global.permutations)}</strong></div>
             </div>
-            <p>
+            <div className="analytics-spatial-verdict">
+              <strong>Plain-language verdict</strong>
+              <p>
               {(global.p ?? 1) <= 0.05
                 ? "The test suggests a departure from random reassignment at the 5% level."
                 : "The test found insufficient evidence of a departure from random reassignment at the 5% level."}
               {" "}Missing reaches break the neighbour chain; the short sequence limits statistical power.
-            </p>
+              </p>
+            </div>
           </>
         )}
       </section>
@@ -43,24 +46,27 @@ export default function SpatialPattern() {
           title="Local reach patterns"
           subtitle="Local labels use adjusted q-values; only q ≤ 0.05 is classified as a cluster or outlier."
         />
-        <div className="table-scroll">
-          <table>
-            <thead><tr><th>Reach</th><th>Building overlap</th><th>Local I</th><th>Local p</th><th>Adjusted q</th><th>Pattern</th></tr></thead>
-            <tbody>
-              {localRows.map((row) => (
-                <tr key={row.reach_id}>
-                  <td><Link to={`/analytics/exposure?reach=${row.reach_id}`}>{row.reach_id}</Link></td>
-                  <td>{fmt(row.building_exposure_pct, 2)}%</td>
-                  <td>{fmt(row.local_i, 4)}</td>
-                  <td>{fmt(row.local_p, 4)}</td>
-                  <td>{fmt(row.local_q, 4)}</td>
-                  <td>{row.cluster || "Unavailable"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p>{adjusted.length} local result{adjusted.length === 1 ? "" : "s"} meet q ≤ 0.05 across the reported reach set.</p>
+        <details className="analytics-local-details">
+          <summary>Show local results · {localRows.length} reaches</summary>
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th>Reach</th><th>Building overlap</th><th>Local I</th><th>Local p</th><th>Adjusted q</th><th>Pattern</th></tr></thead>
+              <tbody>
+                {localRows.map((row) => (
+                  <tr key={row.reach_id}>
+                    <td><Link to={`/analytics/exposure?reach=${row.reach_id}`}>{row.reach_id}</Link></td>
+                    <td>{fmt(row.building_exposure_pct, 2)}%</td>
+                    <td>{fmt(row.local_i, 4)}</td>
+                    <td>{fmt(row.local_p, 4)}</td>
+                    <td>{fmt(row.local_q, 4)}</td>
+                    <td>{row.cluster || "Unavailable"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p>{adjusted.length} local result{adjusted.length === 1 ? "" : "s"} meet q ≤ 0.05 across the reported reach set.</p>
+        </details>
       </section>
       <Notice>
         The short river sequence, uneven coverage, and missing reaches limit

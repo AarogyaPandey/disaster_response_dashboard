@@ -1,6 +1,7 @@
 """FloodScope research API: no production exposure numbers without validated R output."""
 from __future__ import annotations
-from datetime import datetime, timezone
+import asyncio
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
@@ -35,6 +36,13 @@ app.include_router(admin_router)
 app.include_router(weather_frames_router)
 app.include_router(flood_router)
 app.include_router(glaciers_router)
+
+_REACH_WEATHER_TTL = timedelta(hours=24)
+_reach_weather_cache: dict[
+    tuple[float, float, str, str], tuple[datetime, dict]
+] = {}
+_reach_weather_locks: dict[tuple[float, float, str, str], asyncio.Lock] = {}
+_reach_weather_locks_guard = asyncio.Lock()
 
 @app.get("/api/health")
 def health():
@@ -144,6 +152,123 @@ def exposure():
     frame = gpd.read_file(REACHES_PATH).to_crs(4326).sort_values("reach_id")
     return {"summary": json.loads(summary.read_text(encoding="utf-8")),
             "map": json.loads(frame.to_json(drop_id=True, na="null"))}
+
+@app.get("/api/exposure/export/{kind}")
+def exposure_export(kind: str):
+    from fastapi.responses import FileResponse
+
+    exports = {
+        "csv": (REACHES_PATH.with_name("reach_statistics.csv"), "text/csv"),
+        "geojson": (REACHES_PATH, "application/geo+json"),
+        "data_dictionary": (
+            REACHES_PATH.with_name("data_dictionary.csv"),
+            "text/csv",
+        ),
+        "provenance": (
+            REACHES_PATH.with_name("provenance.json"),
+            "application/json",
+        ),
+    }
+    if kind not in exports:
+        raise HTTPException(404, "Unknown exposure export")
+    path, media_type = exports[kind]
+    if not path.is_file():
+        raise HTTPException(404, f"Exposure export unavailable: {path.name}")
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=path.name,
+        headers={"Cache-Control": "no-cache"},
+    )
+
+@app.get("/api/exposure/provenance")
+def exposure_provenance():
+    path = REACHES_PATH.with_name("provenance.json")
+    if not path.is_file():
+        raise HTTPException(404, "Run the R analysis to generate provenance.")
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "Exposure provenance is unreadable.") from exc
+
+@app.get("/api/exposure/reaches/{reach_id}/weather")
+async def reach_historical_weather(reach_id: str):
+    if not REACHES_PATH.is_file():
+        raise HTTPException(404, "Reviewed reach geometry is unavailable.")
+    try:
+        import geopandas as gpd
+
+        reaches_frame = gpd.read_file(REACHES_PATH)
+        if reaches_frame.crs is None or "reach_id" not in reaches_frame:
+            raise ValueError("Reach file requires a CRS and reach_id column.")
+        selected = reaches_frame.loc[reaches_frame["reach_id"] == reach_id]
+        if selected.empty:
+            raise HTTPException(404, f"Unknown reach: {reach_id}")
+        point = selected.to_crs(4326).geometry.iloc[0].representative_point()
+        latitude = round(float(point.y), 6)
+        longitude = round(float(point.x), 6)
+    except HTTPException:
+        raise
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "Reviewed reach geometry could not be read.") from exc
+
+    start_date = "2026-08-20"
+    end_date = "2026-08-30"
+    key = (latitude, longitude, start_date, end_date)
+    async with _reach_weather_locks_guard:
+        request_lock = _reach_weather_locks.setdefault(key, asyncio.Lock())
+
+    async with request_lock:
+        cached = _reach_weather_cache.get(key)
+        now = datetime.now(timezone.utc)
+        if cached and now - cached[0] < _REACH_WEATHER_TTL:
+            return cached[1]
+
+        params = {
+            "latitude": latitude,
+            "longitude": longitude,
+            "start_date": start_date,
+            "end_date": end_date,
+            "hourly": "precipitation,temperature_2m",
+            "timezone": "UTC",
+        }
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                response = await client.get(
+                    "https://archive-api.open-meteo.com/v1/archive",
+                    params=params,
+                )
+                response.raise_for_status()
+                weather_data = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(
+                503, "Historical weather context is temporarily unavailable."
+            ) from exc
+        if not isinstance(weather_data, dict) or not isinstance(
+            weather_data.get("hourly"), dict
+        ):
+            raise HTTPException(502, "Historical weather response has no hourly data.")
+
+        result = {
+            "reach_id": reach_id,
+            "location": {"latitude": latitude, "longitude": longitude},
+            "start_date": start_date,
+            "end_date": end_date,
+            "event_date": "2026-08-26",
+            "source": "Open-Meteo historical archive",
+            "time_zone": "UTC",
+            "interpretation": "Context only; not causal attribution or a warning.",
+            "data": weather_data,
+        }
+        _reach_weather_cache[key] = (now, result)
+        if len(_reach_weather_cache) > 64:
+            oldest_key = min(
+                _reach_weather_cache,
+                key=lambda cache_key: _reach_weather_cache[cache_key][0],
+            )
+            _reach_weather_cache.pop(oldest_key, None)
+            _reach_weather_locks.pop(oldest_key, None)
+        return result
 
 
 @lru_cache(maxsize=1)

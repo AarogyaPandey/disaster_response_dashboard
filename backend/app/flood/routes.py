@@ -4,8 +4,10 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 import json
+import hashlib
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
 import rasterio
 from rasterio.warp import transform
 from fastapi.responses import Response
@@ -29,33 +31,53 @@ from .tiles import (
 
 router = APIRouter(prefix="/api/flood", tags=["flood-study"])
 
+def _cached_response(content: bytes, media_type: str, request: Request) -> Response:
+    etag = f'"{hashlib.sha256(content).hexdigest()}"'
+    headers = {"Cache-Control": "public, max-age=3600, must-revalidate", "ETag": etag}
+    requested_tags = {
+        tag.strip() for tag in request.headers.get("if-none-match", "").split(",")
+    }
+    if "*" in requested_tags or etag in requested_tags:
+        return Response(status_code=304, headers=headers)
+    return Response(content=content, media_type=media_type, headers=headers)
+
+
+def _cached_json(payload: dict, request: Request) -> Response:
+    content = json.dumps(
+        jsonable_encoder(payload),
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    return _cached_response(content, "application/json", request)
+
 
 @router.get("/event")
-def event():
+def event(request: Request):
     try:
-        return {**event_catalog(), "bbox": model_bounds()}
+        return _cached_json({**event_catalog(), "bbox": model_bounds()}, request)
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
         raise HTTPException(503, "Validated 2026 flood study artifacts unavailable") from exc
 
 
 @router.get("/diagnostics")
-def diagnostics():
+def diagnostics(request: Request):
     try:
-        return research_diagnostics()
+        return _cached_json(research_diagnostics(), request)
     except (OSError, ValueError, KeyError) as exc:
         raise HTTPException(503, "Validated research summaries unavailable") from exc
 
 
 @router.get("/predictors")
-def predictors():
+def predictors(request: Request):
     try:
-        return {"predictors": predictor_catalog()}
+        return _cached_json({"predictors": predictor_catalog()}, request)
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
         raise HTTPException(503, "Terrain predictor rasters unavailable") from exc
 
 
 @router.get("/predictors/{name}/tiles/{z}/{x}/{y}.png")
-def predictor_tiles(name: str, z: int, x: int, y: int):
+def predictor_tiles(name: str, z: int, x: int, y: int, request: Request):
     if name not in PREDICTOR_DEFINITIONS:
         raise HTTPException(404, "Unknown terrain predictor")
     if not (0 <= z <= 19 and 0 <= x < 2**z and 0 <= y < 2**z):
@@ -64,11 +86,7 @@ def predictor_tiles(name: str, z: int, x: int, y: int):
         content = render_predictor_tile(name, z, x, y)
     except (OSError, ValueError, RuntimeError) as exc:
         raise HTTPException(503, "Terrain predictor tile unavailable") from exc
-    return Response(
-        content=content,
-        media_type="image/png",
-        headers={"Cache-Control": "public, max-age=3600"},
-    )
+    return _cached_response(content, "image/png", request)
 
 
 @lru_cache(maxsize=1)
@@ -96,37 +114,61 @@ def _footprint():
 
 
 @router.get("/footprint")
-def footprint():
+def footprint(request: Request):
     try:
-        return _footprint()
+        return _cached_json(_footprint(), request)
     except (OSError, ValueError, KeyError) as exc:
         raise HTTPException(503,"Historical mapped footprint unavailable") from exc
 
 
 @router.get("/tiles/{z}/{x}/{y}.png")
-def tiles(z: int, x: int, y: int):
+def tiles(z: int, x: int, y: int, request: Request):
     if not (0 <= z <= 19 and 0 <= x < 2**z and 0 <= y < 2**z):
         raise HTTPException(404, "Unknown XYZ tile")
     try:
         content = render_tile(z,x,y)
     except (OSError, ValueError, RuntimeError) as exc:
         raise HTTPException(503,"Susceptibility tile service unavailable") from exc
-    return Response(content=content, media_type="image/png",
-        headers={"Cache-Control":"public, max-age=3600"})
+    return _cached_response(content, "image/png", request)
 
 
 @router.get("/reach-analysis")
-def reach_analysis_status():
-    return {
-        "status": "awaiting_coverage_aware_processing",
-        "scope": "Approximately 5 km river reaches in the satellite-observed footprint coverage",
-        "requirements": [
-            "separate UNOSAT analyzed-area polygon",
-            "pre-event OSM roads and building inventory",
-            "fixed reach segmentation and coverage-normalized exposure calculations"
-        ],
-        "note": "No reach-level area, road length or damage counts are inferred from the ML raster."
-    }
+def reach_analysis_status(request: Request):
+    processed = BASE.parent / "processed"
+    reaches_path = processed / "reach_statistics.geojson"
+    summary_path = processed / "corridor_summary.json"
+    if reaches_path.is_file() and summary_path.is_file():
+        try:
+            import geopandas as gpd
+
+            reaches = gpd.read_file(reaches_path)
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            return _cached_json(
+                {
+                    "status": "processed",
+                    "scope": "Reviewed river reaches intersected with observed satellite coverage",
+                    "reach_count": len(reaches),
+                    "summary": summary,
+                    "source": "analysis/R/01_exposure_analysis.R",
+                    "note": "Potential exposure from spatial intersection, not verified damage.",
+                },
+                request,
+            )
+        except (OSError, ValueError) as exc:
+            raise HTTPException(503, "Validated reach-analysis outputs are unreadable.") from exc
+    return _cached_json(
+        {
+            "status": "awaiting_coverage_aware_processing",
+            "scope": "Approximately 5 km river reaches in the satellite-observed footprint coverage",
+            "requirements": [
+                "separate UNOSAT analyzed-area polygon",
+                "pre-event OSM roads and building inventory",
+                "fixed reach segmentation and coverage-normalized exposure calculations",
+            ],
+            "note": "No reach-level values are inferred from the ML raster.",
+        },
+        request,
+    )
 
 
 @router.get("/identify")

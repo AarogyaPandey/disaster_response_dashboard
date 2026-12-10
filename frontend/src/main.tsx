@@ -1,16 +1,16 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Shell from './components/Shell';
-import Explore from './pages/Explore';
-import Analytics from './pages/Analytics';
-import Overview from './pages/analytics/Overview';
-import ExposureByReach from './pages/analytics/ExposureByReach';
-import ModelValidation from './pages/analytics/ModelValidation';
-import SpatialPattern from './pages/analytics/SpatialPattern';
-import Data from './pages/Data';
-import Methods from './pages/Methods';
-import Glaciers from './pages/Glaciers';
+const Explore = lazy(() => import('./pages/Explore'));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const Overview = lazy(() => import('./pages/analytics/Overview'));
+const ExposureByReach = lazy(() => import('./pages/analytics/ExposureByReach'));
+const ModelValidation = lazy(() => import('./pages/analytics/ModelValidation'));
+const SpatialPattern = lazy(() => import('./pages/analytics/SpatialPattern'));
+const Data = lazy(() => import('./pages/Data'));
+const Methods = lazy(() => import('./pages/Methods'));
+const Glaciers = lazy(() => import('./pages/Glaciers'));
 import './styles.css';
 import './studio.css';
 import './map-workspace.css';
@@ -20,6 +20,7 @@ createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <WorkspaceProvider>
     <BrowserRouter>
+      <Suspense fallback={<div role="status" aria-live="polite" style={{ padding: 24 }}>Loading...</div>}>
       <Routes>
         <Route element={<Shell />}>
           <Route index element={<Explore />} />
@@ -36,6 +37,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="methods" element={<Methods />} />
         </Route>
       </Routes>
+      </Suspense>
     </BrowserRouter>
     </WorkspaceProvider>
   </React.StrictMode>

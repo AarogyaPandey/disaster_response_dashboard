@@ -33,6 +33,12 @@ client = TestClient(app)
 def test_catalog_agrees_with_actual_publication_outputs():
     event = client.get("/api/flood/event")
     assert event.status_code == 200, event.text
+    assert "etag" in event.headers
+    assert "public" in event.headers["cache-control"]
+    assert client.get(
+        "/api/flood/event",
+        headers={"If-None-Match": event.headers["etag"]},
+    ).status_code == 304
     payload = event.json()
     assert payload["date"] == "2026-08-26"
     assert payload["model"] == "XGBoost"
@@ -89,6 +95,8 @@ def test_real_30m_cell_query_and_png_tiles():
     tile=client.get(f"/api/flood/tiles/{z}/{x}/{y}.png")
     assert tile.status_code == 200, tile.text[:300] if tile.status_code != 200 else ""
     assert tile.headers["content-type"] == "image/png"
+    assert "etag" in tile.headers
+    assert "public" in tile.headers["cache-control"]
     img=np.array(Image.open(BytesIO(tile.content)).convert("RGBA"))
     assert img.shape == (256,256,4)
     assert np.any(img[:,:,3] > 0)
@@ -111,7 +119,15 @@ def test_historical_polygon_is_projected_to_wgs84():
 def test_reach_statistics_are_not_fabricated():
     result=client.get("/api/flood/reach-analysis")
     assert result.status_code == 200
-    assert result.json()["status"] == "awaiting_coverage_aware_processing"
+    payload = result.json()
+    processed = BASE.parent / "processed" / "reach_statistics.geojson"
+    if processed.is_file():
+        assert payload["status"] == "processed"
+        assert payload["reach_count"] == 17
+        assert payload["summary"]["observed_buildings"] == 27106
+    else:
+        assert payload["status"] == "awaiting_coverage_aware_processing"
+    assert "etag" in result.headers
 
 
 def test_research_diagnostics_keep_source_provenance_and_shap_caveat():

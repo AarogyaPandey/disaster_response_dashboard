@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { NavLink, Outlet, useLocation, useOutletContext } from "react-router-dom";
+import { NavLink, Outlet, useSearchParams, useOutletContext } from "react-router-dom";
 import { Printer, Download } from "lucide-react";
 import { Notice, PageHeader } from "../components/UI";
 import { fmt } from "../lib/api";
@@ -15,7 +15,8 @@ const tabs = [
 
 export default function Analytics() {
   const { data, error } = useReport();
-  const { search } = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const search = searchParams.toString();
   const [minimumCoverage, setMinimumCoverage] = useState(0);
   const [selectedReach, setSelectedReach] = useState(
     () => new URLSearchParams(search).get("reach") ?? "",
@@ -25,6 +26,14 @@ export default function Analytics() {
   useEffect(() => {
     setSelectedReach(new URLSearchParams(search).get("reach") ?? "");
   }, [search]);
+
+  const updateSelectedReach = (reachId: string) => {
+    setSelectedReach(reachId);
+    const next = new URLSearchParams(searchParams);
+    if (reachId) next.set("reach", reachId);
+    else next.delete("reach");
+    setSearchParams(next, { replace: true });
+  };
 
   if (!data) return <Notice>{error || "Loading reach statistics…"}</Notice>;
 
@@ -39,7 +48,7 @@ export default function Analytics() {
     minimumCoverage,
     setMinimumCoverage,
     selectedReach,
-    setSelectedReach,
+    setSelectedReach: updateSelectedReach,
     metric,
     setMetric,
   };
@@ -72,7 +81,7 @@ export default function Analytics() {
   return (
     <div className="analytics-workspace">
       <PageHeader
-        eyebrow="BHOTE KOSHI–TRISHULI · 26 AUG 2026"
+        eyebrow="BHOTE KOSHI–TRISHULI · 2026-08-26 UTC"
         title="Flood exposure along the river"
         subtitle="Explore mapped exposure, model validation, and spatial patterns. Exposure means mapped overlap, not confirmed damage."
         action={
@@ -80,6 +89,15 @@ export default function Analytics() {
             <button type="button" className="button secondary" onClick={exportCsv}>
               <Download size={15} /> Export CSV
             </button>
+            <a className="button secondary" href="/api/exposure/export/geojson" download>
+              <Download size={15} /> Export GeoJSON
+            </a>
+            <a className="button secondary" href="/api/exposure/export/data_dictionary" download>
+              <Download size={15} /> Data dictionary
+            </a>
+            <a className="button secondary" href="/api/exposure/export/provenance" download>
+              <Download size={15} /> Provenance
+            </a>
             <button
               type="button"
               className="button secondary"
@@ -116,8 +134,8 @@ export default function Analytics() {
       </nav>
       <Outlet context={context} />
       <footer className="analytics-source-note">
-        UNOSAT satellite interpretation · 26–27 August 2026. Infrastructure ©
-        OpenStreetMap contributors, ODbL 1.0 · 25 August 2026 Nepal snapshot.
+        UNOSAT satellite interpretation · 2026-08-26 to 2026-08-27 UTC.
+        Infrastructure © OpenStreetMap contributors, ODbL 1.0 · 2026-08-25 UTC Nepal snapshot.
       </footer>
     </div>
   );

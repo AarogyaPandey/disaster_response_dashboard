@@ -1123,6 +1123,7 @@ html[data-theme="dark"] {
 
 .fs-map-page--workspace .fs-layer-panel--national {
   width: min(var(--fs-panel-width), calc(100% - 82px));
+  height: min(640px, calc(100% - 36px));
   max-height: calc(100% - 36px);
   overflow: hidden;
 }
@@ -1486,6 +1487,14 @@ html[data-theme="dark"] {
   font-family: var(--fs-display);
   font-size: 24px;
 }
+.analytics-ranking-card > a {
+  display: block;
+  margin-top: 9px;
+  color: var(--fs-accent);
+  font-family: var(--fs-display);
+  font-size: 24px;
+  font-weight: 800;
+}
 .analytics-ranking-card p { margin: 2px 0 6px; font-size: 11px; font-weight: 750; }
 .analytics-ranking-card small,
 .analytics-validation-card small { color: var(--fs-muted); font-size: 9px; line-height: 1.5; }
@@ -1506,13 +1515,14 @@ html[data-theme="dark"] {
 .analytics-map-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(290px, .8fr);
+  align-items: start;
   gap: 14px;
 }
 .analytics-map-card .map-shell { min-height: 450px; }
 .analytics-map-controls { min-width: 0; }
 .analytics-detail dl {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
   margin: 0;
 }
@@ -1521,6 +1531,13 @@ html[data-theme="dark"] {
 .analytics-detail dd { margin: 5px 0 0; color: var(--fs-ink); font-size: 12px; font-weight: 750; }
 .analytics-table-card .table-scroll { max-height: 440px; }
 .analytics-table-card tr.is-selected { background: var(--fs-accent-soft); }
+.analytics-table-card td small {
+  display: block;
+  margin-top: 4px;
+  color: var(--fs-muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
 .analytics-table-card td button,
 .analytics-local-card td a {
   border: 0;
@@ -1539,6 +1556,77 @@ html[data-theme="dark"] {
 .analytics-validation-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 16px; }
 .analytics-validation-card strong { display: block; margin: 9px 0 5px; font-size: 27px; }
 .analytics-validation-card small { display: block; }
+.analytics-sensitivity .table-scroll { overflow-x: auto; }
+.analytics-sensitivity table { width: 100%; border-collapse: collapse; }
+.analytics-sensitivity th,
+.analytics-sensitivity td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--fs-line);
+  color: var(--fs-ink);
+  font-size: 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.analytics-sensitivity th { color: var(--fs-muted); font-weight: 750; }
+.analytics-supporting-metric {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 15px;
+  border: 1px solid var(--fs-line);
+  border-radius: 9px;
+  background: var(--fs-surface);
+  color: var(--fs-muted);
+  font-size: 10px;
+}
+.analytics-supporting-metric strong {
+  color: var(--fs-ink);
+  font-family: var(--fs-display);
+  font-size: 17px;
+}
+.analytics-supporting-metric p { margin: 0; color: var(--fs-danger, #a63e36); }
+.analytics-weather-panel { padding: 19px; }
+.analytics-weather-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 14px;
+  margin: 8px 0;
+  color: var(--fs-muted);
+  font-size: 10px;
+}
+.analytics-weather-summary strong { color: var(--fs-ink); font-size: 13px; }
+.analytics-weather-chart { width: 100%; height: 190px; }
+.analytics-weather-caveat {
+  margin: 3px 0 0;
+  color: var(--fs-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.analytics-sources {
+  padding: 14px 17px;
+  border: 1px solid var(--fs-line);
+  border-radius: 10px;
+  background: var(--fs-surface);
+  color: var(--fs-ink);
+}
+.analytics-sources > summary { cursor: pointer; font-size: 11px; font-weight: 800; }
+.analytics-sources > summary:focus-visible {
+  outline: 2px solid var(--fs-accent);
+  outline-offset: 3px;
+}
+.analytics-source-content { padding-top: 10px; }
+.analytics-source-content h3 { margin: 14px 0 5px; font-size: 11px; }
+.analytics-source-content p,
+.analytics-source-content li { color: var(--fs-muted); font-size: 10px; line-height: 1.6; }
+.analytics-source-content a { color: var(--fs-accent); text-decoration: underline; }
+.analytics-source-content code { overflow-wrap: anywhere; }
+.analytics-source-content details { margin-top: 12px; }
+.analytics-source-content details > summary { cursor: pointer; font-size: 10px; }
+.analytics-source-content dl div { margin-top: 8px; }
+.analytics-source-content dt { color: var(--fs-muted); font-size: 9px; }
+.analytics-source-content dd { margin: 3px 0 0; font-size: 9px; }
 .analytics-spatial-metrics {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1557,6 +1645,28 @@ html[data-theme="dark"] {
 .analytics-spatial-metrics strong { color: var(--fs-accent); font-size: 17px; font-variant-numeric: tabular-nums; }
 .analytics-spatial-card > p,
 .analytics-local-card > p { color: var(--fs-muted); font-size: 10px; line-height: 1.6; }
+.analytics-spatial-verdict {
+  margin-top: 15px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--fs-accent);
+  border-radius: 0 7px 7px 0;
+  background: var(--fs-soft);
+}
+.analytics-spatial-verdict strong { color: var(--fs-ink); font-size: 10px; }
+.analytics-spatial-verdict p { margin: 5px 0 0; color: var(--fs-muted); font-size: 10px; line-height: 1.65; }
+.analytics-local-details { margin-top: 12px; }
+.analytics-local-details > summary { cursor: pointer; color: var(--fs-accent); font-size: 10px; font-weight: 750; }
+.analytics-local-details > p { margin: 9px 0 0; }
+.fs-research-grid { align-items: start; }
+.fs-research-card { align-self: start; }
+.fs-research-stability {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.fs-research-stability-panel { min-width: 0; }
+.fs-research-stability-panel h4 { margin: 6px 0 0; color: var(--fs-muted); font-size: 10px; }
+.fs-research-stability .fs-research-chart { height: 190px; }
 .analytics-source-note {
   margin-top: 18px;
   padding-top: 12px;
@@ -1589,6 +1699,8 @@ html[data-theme="dark"] {
   .analytics-validation-grid { grid-template-columns: 1fr; }
   .analytics-detail dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .analytics-spatial-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fs-research-stability { grid-template-columns: 1fr; }
+  .fs-research-stability .fs-research-chart { height: 175px; }
   .analytics-actions .button { padding: 9px 10px; font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {

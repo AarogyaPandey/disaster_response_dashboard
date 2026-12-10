@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import maplibregl, { type GeoJSONSource, type Map as MapInstance } from 'maplibre-gl';
+import maplibregl, {
+  type GeoJSONSource,
+  type Map as MapInstance,
+  type VisibilitySpecification,
+} from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Navigation2 } from 'lucide-react';
 import MapTools from './map/MapTools';
@@ -164,7 +168,10 @@ export default function MapView({
   const terrainEnabledRef = useRef(false);
   const terrainSyncRef = useRef<() => void>(() => {});
   const nationalSyncRef = useRef<() => void>(() => {});
-  const nativeStyleLayers = useRef<Array<{ id: string; originalVisibility: string }>>([]);
+  const nativeStyleLayers = useRef<Array<{
+    id: string;
+    originalVisibility: VisibilitySpecification;
+  }>>([]);
   const readyRef = useRef(false);
   const regionSync = useRef<() => void>(() => {});
   const lastRegionKey = useRef<string | null>(null);
@@ -311,6 +318,7 @@ export default function MapView({
     const extentLine = 'fs-historical-footprint-line';
     const predictorId = layer?.predictor ?? null;
     const showModel = Boolean(layer?.active && layer.showModel);
+    const footprintOpacity = layer?.footprintOpacity ?? (showModel ? .035 : .17);
     if (predictorRef.current !== predictorId) {
       if (instance.getLayer(predictorRaster)) instance.removeLayer(predictorRaster);
       if (instance.getSource(predictorSource)) instance.removeSource(predictorSource);
@@ -330,12 +338,20 @@ export default function MapView({
         instance.getLayer('fs-province-lines') ? 'fs-province-lines' : undefined;
       instance.addLayer({
         id: predictorRaster, type: 'raster', source: predictorSource,
-        paint: { 'raster-opacity': .78, 'raster-resampling': 'nearest' }
+        paint: {
+          'raster-opacity': layer?.predictorOpacity ?? .78,
+          'raster-resampling': 'nearest',
+        }
       }, before);
     }
     if (instance.getLayer(predictorRaster)) {
       instance.setLayoutProperty(predictorRaster, 'visibility',
         layer?.active && predictorId ? 'visible' : 'none');
+      instance.setPaintProperty(
+        predictorRaster,
+        'raster-opacity',
+        layer?.predictorOpacity ?? .78,
+      );
     }
     if (showModel) {
       if (!instance.getSource(source)) instance.addSource(source, {
@@ -364,7 +380,7 @@ export default function MapView({
       else instance.addSource(extentSource,{type:'geojson',data:layer.footprint});
       if (!instance.getLayer(extentFill)) instance.addLayer({
         id:extentFill,type:'fill',source:extentSource,
-        paint:{'fill-color':'#167cbb','fill-opacity':showModel ? .035 : .17}
+        paint:{'fill-color':'#167cbb','fill-opacity':footprintOpacity}
       });
       if (!instance.getLayer(extentLine)) instance.addLayer({
         id:extentLine,type:'line',source:extentSource,
@@ -372,7 +388,7 @@ export default function MapView({
       });
     }
     if (instance.getLayer(extentFill)) {
-      instance.setPaintProperty(extentFill,'fill-opacity',showModel ? .035 : .17);
+      instance.setPaintProperty(extentFill,'fill-opacity',footprintOpacity);
     }
     for (const id of [extentFill, extentLine]) {
       if (instance.getLayer(id)) instance.setLayoutProperty(id,'visibility',

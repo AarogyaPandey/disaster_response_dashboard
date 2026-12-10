@@ -27,6 +27,15 @@ const BASEMAPS: { id: Basemap; label: string; description: string }[] = [
   { id: 'satellite', label: 'Satellite', description: 'Esri World Imagery' }
 ];
 
+function useDebouncedValue(value: number, delay = 80) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
 export default function Explore() {
   const { theme, layers, setLayerVisible } = useWorkspace();
   const [basemap, setBasemap] = useState<Basemap>('satellite');
@@ -66,6 +75,8 @@ export default function Explore() {
   const [showFloodModel, setShowFloodModel] = useState(true);
   const [showFloodFootprint, setShowFloodFootprint] = useState(true);
   const [floodModelOpacity, setFloodModelOpacity] = useState(76);
+  const [floodFootprintOpacity, setFloodFootprintOpacity] = useState<number | null>(null);
+  const [predictorOpacity, setPredictorOpacity] = useState(78);
   const [measureRequest, setMeasureRequest] = useState(0);
   const [frameError, setFrameError] = useState('');
   const [frameBusy, setFrameBusy] = useState(false);
@@ -277,11 +288,17 @@ export default function Explore() {
   const range = activeRange?.minimum == null || activeRange.maximum == null ? null
     : { min: activeRange.minimum, max: activeRange.maximum };
   const unit = variable === 'temperature' ? '°F' : 'mm';
+  const appliedModelOpacity = useDebouncedValue(floodModelOpacity) / 100;
+  const footprintOpacity = floodFootprintOpacity ?? (showFloodModel ? 4 : 17);
+  const appliedFootprintOpacity = useDebouncedValue(footprintOpacity) / 100;
+  const appliedPredictorOpacity = useDebouncedValue(predictorOpacity) / 100;
   const floodDisplay: FloodDisplay | null = panelSection === 'event' || panelSection === 'layers' ? {
     active: true,
     showModel: !!floodEvent && showFloodModel,
-    modelOpacity: floodModelOpacity / 100,
+    modelOpacity: appliedModelOpacity,
     showFootprint: !!floodFootprint && showFloodFootprint,
+    footprintOpacity: appliedFootprintOpacity,
+    predictorOpacity: appliedPredictorOpacity,
     predictor: selectedPredictor || null,
     footprint: floodFootprint,
     bounds: floodEvent?.bbox ?? null,
@@ -403,11 +420,7 @@ export default function Explore() {
               <div className="fs-flood-hero-top">
                 <span className="fs-flood-hero-kicker"><Mountain size={14}/> RETROSPECTIVE STUDY</span>
                 <time dateTime={floodEvent?.date ?? '2026-08-26'}>
-                  {floodEvent?.date
-                    ? new Intl.DateTimeFormat('en-GB', {
-                      day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC'
-                    }).format(new Date(`${floodEvent.date}T00:00:00Z`)).toUpperCase()
-                    : '26 AUG 2026'}
+                  {floodEvent?.date ?? '2026-08-26'} UTC
                 </time>
               </div>
               <h2>{floodEvent?.title ?? 'Bhotekoshi–Trishuli 2026'}</h2>
@@ -463,7 +476,7 @@ export default function Explore() {
         </>}
         {panelSection === 'weather' && tab === 'archive' && <RainfallTimeline/>}
         {panelSection === 'layers' && <>
-          <div className="fs-flood-section-label">Study overlays</div>
+          <div className="fs-flood-section-label">Terrain and event context</div>
           {floodEvent && <div className="fs-flood-layers">
             <label className="fs-flood-layer-row">
               <span className="fs-flood-swatch fs-flood-swatch--model"/>
@@ -487,10 +500,23 @@ export default function Explore() {
               type="range"
               min={20}
               max={100}
-              step={5}
+              step={1}
               value={floodModelOpacity}
               disabled={!showFloodModel}
               onChange={event => setFloodModelOpacity(Number(event.target.value))}
+            />
+          </label>
+          <label className="map-opacity-control" htmlFor="flood-footprint-opacity">
+            <span>Mapped extent opacity <strong>{footprintOpacity}%</strong></span>
+            <input
+              id="flood-footprint-opacity"
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={footprintOpacity}
+              disabled={!showFloodFootprint}
+              onChange={event => setFloodFootprintOpacity(Number(event.target.value))}
             />
           </label>
           <div className="fs-flood-predictor">
@@ -511,6 +537,18 @@ export default function Explore() {
               </button>
             </small>}
             {activePredictor && <>
+              <label className="map-opacity-control" htmlFor="terrain-predictor-opacity">
+                <span>Predictor opacity <strong>{predictorOpacity}%</strong></span>
+                <input
+                  id="terrain-predictor-opacity"
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={predictorOpacity}
+                  onChange={event => setPredictorOpacity(Number(event.target.value))}
+                />
+              </label>
               <small>{activePredictor.description}</small>
               {activePredictor.categories.length ? (
                 <div className="fs-flood-category-legend">
@@ -532,6 +570,7 @@ export default function Explore() {
               </small>
             </>}
           </div>
+          <div className="fs-flood-section-label">Observed</div>
           <label className="map-candidate-toggle">
             <span>
               <strong>Candidate review points</strong>
@@ -550,7 +589,9 @@ export default function Explore() {
             These are candidate locations, not field-verified damage. Source
             labels are associated with original geometry type and may be biased.
           </p>
+          <div className="fs-flood-section-label">Exposure</div>
           <ExposurePanel map={map} model={showFloodModel} suppressPopup/>
+          <div className="fs-flood-section-label">Context</div>
           <div className="fs-archive-title"><span>Uploaded layers <strong>{layers.length}</strong></span>
             <Link to="/data" aria-label="Manage datasets" title="Data Library"><Database size={17}/></Link>
           </div>

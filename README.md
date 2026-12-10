@@ -2,7 +2,7 @@
 
 [River exposure, 3D map, spatial statistics and presentation guide](docs/FLOOD_EXPLORER.md)
 
-**A coverage-aware flood impact and infrastructure exposure intelligence portal.** The first research event is the 26 August 2026 Bhotekoshi–Trishuli cascading disaster in Nepal. The system is designed to evolve into a modular, multipage geospatial decision-support product.
+**A coverage-aware flood impact and infrastructure exposure intelligence portal.** The first research event is the 2026-08-26 UTC Bhotekoshi–Trishuli cascading disaster in Nepal. The system is designed to evolve into a modular, multipage geospatial decision-support product.
 
 > **Research prototype, not an operational alert system.** No map layer or statistic is presented as verified flood damage unless supported by documented source data and a reproducible analysis. The Map page separates live weather context from a retrospective 2026 XGBoost susceptibility layer and historical mapped footprint. These are not operational forecasts.
 
@@ -72,26 +72,44 @@ UNOSAT source downloads and manual review requirements.
 
 ### 4. R statistical analysis (course requirement)
 
-```r
-install.packages(c('sf', 'dplyr', 'jsonlite', 'shiny', 'leaflet', 'ggplot2'))
-```
+The R environment is pinned in `renv.lock`. From the project root, initialize
+or restore it and reproduce the tables with these Windows PowerShell commands:
 
-Copy vetted source layers with the required schema into `data/raw/` (see `docs/DATA_CONTRACT.md`), then from project root:
-
-```bash
+```powershell
+Rscript -e "install.packages('renv'); renv::restore()"
+python -m analysis.python.pipeline status
 Rscript analysis/R/01_exposure_analysis.R
-Rscript -e 'shiny::runApp("analysis/shiny")'
 ```
 
-The analysis intentionally fails with a readable list of missing datasets until input data are supplied. It writes `data/processed/reach_statistics.geojson` and `reach_statistics.csv` only after performing the spatial calculations. The web API loads the GeoJSON dynamically.
+The target first checks input readiness and reviewed 5 km reach geometry, then
+validates, projects, clips, and summarizes the supplied sources. It fails
+explicitly when mandatory inputs or terrain rasters are missing. Generated
+reach tables, the corridor summary, data dictionary, and provenance are
+written under `data/processed/`. If `make` is installed, `make reproduce` runs
+the same two commands. See [methods](docs/METHODS.md) and the
+[data dictionary](docs/DATA_DICTIONARY.md).
 
 ### 5. Tests
 
 ```bash
-pip install pytest
-pytest -q
-cd frontend && npm run build
+python -m pip install -r backend/requirements.txt
+python -m pytest -q
+cd frontend
+npm test
+npm run build
 ```
+
+### Reproduce everything
+
+After restoring the pinned R environment, run the two commands in section 4
+(or `make reproduce` where GNU Make is installed) for the source readiness
+gate and complete R exposure/terrain analysis. This regenerates
+`reach_statistics.csv`, `reach_statistics.geojson`, the corridor summary,
+`data_dictionary.csv`, and `provenance.json` from the exact inputs whose
+checksums are recorded in the provenance output. Run
+`Rscript tests/test_exposure_analysis.R` to check the Wilson intervals and
+normalized exposure formulas. The readiness command does not download,
+repair, or invent source data.
 
 ## Project structure
 

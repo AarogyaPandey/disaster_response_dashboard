@@ -141,6 +141,7 @@ export default function ExposurePanel({
     onSelectedReachChange?.(reachId);
   };
   const popup = useRef<ml.Popup | null>(null);
+  const selectedFeature = useRef<string | null>(null);
   const buildingSourceState = useRef<{
     map: GL | null;
     mode: BuildingColorMode;
@@ -223,6 +224,7 @@ export default function ExposurePanel({
             ? "© UNITAR / UNOSAT"
             : "",
         tolerance: k === "buildings" ? 0.1 : 0.35,
+        ...(k === "reaches" ? { promoteId: "reach_id" } : {}),
       });
     buildingSourceState.current = { map, mode: buildingColorMode };
     add({
@@ -231,15 +233,20 @@ export default function ExposurePanel({
       type: "fill",
       paint: {
         "fill-opacity": [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          9,
-          0.68,
-          13,
-          0.28,
-          16,
-          0.09,
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          0.82,
+          [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            9,
+            0.68,
+            13,
+            0.28,
+            16,
+            0.09,
+          ],
         ],
       },
     });
@@ -392,6 +399,17 @@ export default function ExposurePanel({
     if (!map || !visibleMap) return;
     const source = map.getSource("ex-reaches") as GeoJSONSource | undefined;
     source?.setData(visibleMap);
+    if (selectedFeature.current)
+      map.removeFeatureState(
+        { source: "ex-reaches", id: selectedFeature.current },
+        "selected",
+      );
+    if (selected)
+      map.setFeatureState(
+        { source: "ex-reaches", id: selected },
+        { selected: true },
+      );
+    selectedFeature.current = selected || null;
     if (selected && !visibleMap.features.some(
       (feature) => feature.properties.reach_id === selected,
     ))
@@ -623,7 +641,7 @@ export default function ExposurePanel({
   if (!data) return <p role="status">{error || "Loading river analysis…"}</p>;
   return (
     <section className="ex-panel">
-      <small>26 AUG 2026 · OBSERVED IMPACT</small>
+      <small>2026-08-26 UTC · OBSERVED IMPACT</small>
       <strong>Bhote Koshi–Trishuli</strong>
       <select
         aria-label="Map indicator"

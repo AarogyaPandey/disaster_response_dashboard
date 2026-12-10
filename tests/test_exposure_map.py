@@ -155,3 +155,90 @@ def test_building_susceptibility_layer_samples_class_at_representative_point(
     assert properties[0]['osm_time'].startswith('2024-01-02T03:04:00')
     assert properties[-1]['osm_time'] is None
     assert all(row['exposure'] == 'No mapped overlap' for row in properties)
+
+
+def test_reach_weather_uses_utc_window_and_deduplicates_cached_request(
+    tmp_path, monkeypatch
+):
+    processed = tmp_path / 'processed'
+    processed.mkdir()
+    reaches_path = processed / 'reach_statistics.geojson'
+    gpd.GeoDataFrame(
+        {'reach_id': ['R001']},
+        geometry=[box(85.1, 28.1, 85.2, 28.2)],
+        crs='EPSG:4326',
+    ).to_file(reaches_path, driver='GeoJSON')
+    monkeypatch.setattr(main, 'REACHES_PATH', reaches_path)
+    main._reach_weather_cache.clear()
+    main._reach_weather_locks.clear()
+    requests = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                'hourly': {
+                    'time': ['2026-08-26T00:00', '2026-08-26T01:00'],
+                    'precipitation': [0.2, 0.4],
+                    'temperature_2m': [19.0, 19.5],
+                },
+                'hourly_units': {
+                    'time': 'iso8601',
+                    'precipitation': 'mm',
+                    'temperature_2m': '°C',
+                },
+            }
+
+    class FakeClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def get(self, url, params):
+            requests.append((url, params))
+            return FakeResponse()
+
+    monkeypatch.setattr(main.httpx, 'AsyncClient', FakeClient)
+    client = TestClient(main.app)
+    first = client.get('/api/exposure/reaches/R001/weather')
+    second = client.get('/api/exposure/reaches/R001/weather')
+
+    assert first.status_code == second.status_code == 200
+    result = first.json()
+    assert result['event_date'] == '2026-08-26'
+    assert result['time_zone'] == 'UTC'
+    assert result['interpretation'].startswith('Context only')
+    assert result['data']['hourly_units']['precipitation'] == 'mm'
+    assert len(requests) == 1
+    assert requests[0][1]['start_date'] == '2026-08-20'
+    assert requests[0][1]['end_date'] == '2026-08-30'
+    assert requests[0][1]['timezone'] == 'UTC'
+    assert client.get('/api/exposure/reaches/R999/weather').status_code == 404
+
+
+def test_exposure_downloads_serve_generated_csv_geojson_dictionary_and_provenance(
+    tmp_path, monkeypatch
+):
+    processed = tmp_path / 'processed'
+    processed.mkdir()
+    reaches_path = processed / 'reach_statistics.geojson'
+    reaches_path.write_text('{"type":"FeatureCollection","features":[]}', encoding='utf-8')
+    (processed / 'reach_statistics.csv').write_text('reach_id\\nR001\\n', encoding='utf-8')
+    (processed / 'data_dictionary.csv').write_text('column,unit\\nreach_id,id\\n', encoding='utf-8')
+    (processed / 'provenance.json').write_text('{"sources":{}}', encoding='utf-8')
+    monkeypatch.setattr(main, 'REACHES_PATH', reaches_path)
+    client = TestClient(main.app)
+
+    for kind in ('csv', 'geojson', 'data_dictionary', 'provenance'):
+        response = client.get(f'/api/exposure/export/{kind}')
+        assert response.status_code == 200
+        assert 'attachment' in response.headers['content-disposition']
+    assert client.get('/api/exposure/export/unknown').status_code == 404
+    assert client.get('/api/exposure/provenance').json() == {'sources': {}}

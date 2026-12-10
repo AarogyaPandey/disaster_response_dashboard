@@ -78,9 +78,9 @@ export default function RainfallTimeline() {
       <div className="rainfall-heading">
         <div>
           <span>EVENT-WINDOW CONTEXT · UTC</span>
-          <h2>Rainfall around 26 August 2026</h2>
+          <h2>Rainfall around 2026-08-26 UTC</h2>
         </div>
-        <small>20–28 Aug</small>
+        <small>2026-08-20 to 2026-08-28 UTC</small>
       </div>
       {error ? <p role="alert">{error}</p> : !response ? (
         <p role="status">Loading historical rainfall…</p>
