@@ -1,0 +1,51 @@
+{
+  "created_utc": "2026-11-14T21:06:54.345544Z",
+  "target": "event_affected",
+  "training_cells": 95093,
+  "affected_cells": 23583,
+  "unaffected_cells": 71510,
+  "random_state": 42,
+  "primary_model": "XGBoost",
+  "downstream_km_excluded": true,
+  "selection_reason": "Notebook 09B ablation showed negligible performance loss after removing downstream_km, improving physical interpretability and transferability of the primary susceptibility model.",
+  "final_features": [
+    "elevation",
+    "slope_deg",
+    "plan_curvature",
+    "profile_curvature",
+    "hand",
+    "twi",
+    "log_spi",
+    "dist_channel_m",
+    "channel_gradient",
+    "valley_width_m",
+    "ndvi_pre_event",
+    "worldcover"
+  ],
+  "categorical_features": [
+    "worldcover"
+  ],
+  "best_grouped_cv_pr_auc_for_model_selection_only": 0.9630168248344443,
+  "best_params": {
+    "model__subsample": 1.0,
+    "model__reg_lambda": 1.0,
+    "model__reg_alpha": 0.0,
+    "model__n_estimators": 300,
+    "model__min_child_weight": 1,
+    "model__max_depth": 6,
+    "model__learning_rate": 0.05,
+    "model__gamma": 0.5,
+    "model__colsample_bytree": 0.6
+  },
+  "susceptibility_class_definition": {
+    "1": "Very low: [0.00, 0.20)",
+    "2": "Low: [0.20, 0.40)",
+    "3": "Moderate: [0.40, 0.60)",
+    "4": "High: [0.60, 0.80)",
+    "5": "Very high: [0.80, 1.00]"
+  },
+  "probability_raster": "outputs/final_susceptibility/susceptibility_probability_2026_30m.tif",
+  "class_raster": "outputs/final_susceptibility/susceptibility_class_2026_30m.tif",
+  "model_file": "models/final/xgboost_no_downstream_final_2026.joblib",
+  "reported_performance_source": "Use spatial OOF metrics from Notebooks 08, 09, and 09B. Do not use full-data final-training performance."
+}

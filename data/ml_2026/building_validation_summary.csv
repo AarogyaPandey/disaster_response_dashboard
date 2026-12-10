@@ -1,0 +1,9 @@
+metric,value
+mapped_buildings_inside_model_domain,11564.0
+polygon_buildings_used_for_overlap_validation,8337.0
+flood_intersected_buildings,1384.0
+flood_intersection_roc_auc,0.9885040474066586
+flood_intersection_pr_auc,0.9598602055464435
+flood_intersected_in_high_or_very_high_fraction,0.8460982658959537
+reported_damage_roc_auc,0.9159222872822599
+reported_damage_pr_auc,0.7041656964448255
