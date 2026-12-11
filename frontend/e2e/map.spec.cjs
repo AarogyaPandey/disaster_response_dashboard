@@ -60,7 +60,7 @@ const analyticsReport = {
       reach_id,area_ha:12.5,coverage_pct:90,buildings_exposed:30+index,
       roads_exposed_km:4.2,building_exposure_pct:32+index,
       road_exposure_pct:21,local_i:0.1,local_q:0.4,local_p:0.5,
-      cluster:'Not significant',channel_km:index*5,observed_buildings:100,
+      cluster:'Not significant',channel_km:5,observed_buildings:100,
       observed_road_km:20,neighbours:1,focus_lon:85.25,focus_lat:27.9
     }
   }))},
@@ -193,7 +193,7 @@ test('theme and satellite switching preserve live weather and uploaded geometry'
   });
   await expect(page.getByText('test-boundary.geojson')).toBeVisible();
   await page.getByRole('link',{name:'Map',exact:true}).click();
-  await page.getByRole('button',{name:'Weather'}).click();
+  await page.getByRole('button',{name:'Weather',exact:true}).click();
   await page.getByRole('tab',{name:'Monitor'}).click();
   await expect.poll(()=>userLayerCount(page),{timeout:20000}).toBeGreaterThan(0);
 
@@ -257,6 +257,7 @@ test('default dashboard opens on satellite centered on the historical flood corr
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('fs-historical-footprint-line','visibility')))
     .toBe('visible');
+  await expect.poll(() => page.evaluate(() => window.__floodscopeMap?.getCenter().lng)).toBeGreaterThan(84.8);
   const center=await page.evaluate(() => {
     const center=window.__floodscopeMap?.getCenter();
     return center ? {longitude:center.lng,latitude:center.lat} : null;
@@ -392,9 +393,10 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
   await expect(page.getByText('1,384')).toBeVisible();
   await expect.poll(()=>hasLayer(page,'fs-flood-classes'),{timeout:12000}).toBe(true);
   await expect.poll(()=>hasLayer(page,'fs-historical-footprint-line')).toBe(true);
-  await expect(page.getByRole('checkbox',{name:'Show model susceptibility'})).toBeChecked();
   await expect(page.getByText('Susceptibility class · 30 m')).toBeVisible();
-  expect(await page.evaluate(() =>
+  await page.getByRole('button',{name:'Layers',exact:true}).click();
+  await expect(page.getByRole('checkbox',{name:'Show model susceptibility'})).toBeChecked();
+  await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getPaintProperty('fs-historical-footprint-fill','fill-opacity')))
     .toBeLessThan(0.1);
   await page.getByRole('checkbox',{name:'Show model susceptibility'}).uncheck();
@@ -402,17 +404,18 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
     window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
     .toBe('none');
   await expect(page.getByText('Susceptibility class · 30 m')).toHaveCount(0);
-  expect(await page.evaluate(() =>
+  await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getPaintProperty('fs-historical-footprint-fill','fill-opacity')))
     .toBe(0.17);
   await page.getByRole('checkbox',{name:'Show model susceptibility'}).check();
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
     .toBe('visible');
-  expect(await page.evaluate(() =>
+  await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getPaintProperty('fs-historical-footprint-fill','fill-opacity')))
     .toBeLessThan(0.1);
-  await page.getByRole('combobox',{name:'Terrain predictor'}).selectOption('hand');
+  await page.getByLabel('Terrain predictor',{exact:true}).first().click();
+  await page.getByRole('button',{name:'HAND',exact:true}).click();
   await expect.poll(()=>hasLayer(page,'fs-flood-predictor')).toBe(true);
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('fs-flood-predictor','visibility')))
@@ -424,7 +427,8 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
     .toBe('none');
-  await page.getByRole('combobox',{name:'Terrain predictor'}).selectOption('');
+  await page.getByLabel('Terrain predictor',{exact:true}).first().click();
+  await page.getByRole('button',{name:'Off · study basemap',exact:true}).click();
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayer('fs-flood-predictor') === undefined))
     .toBe(true);
@@ -432,9 +436,26 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
     .toBe('visible');
-  const terrain=page.getByRole('checkbox',{name:'Mountain terrain'});
+  const terrain=page.getByRole('checkbox',{name:/Mountain hillshade/});
   await expect(terrain).toBeVisible();
+  const dem = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const texture = canvas.getContext('2d');
+    for (let i = 0; i < 256; i++) {
+      texture.fillStyle = `rgb(132,${i},0)`;
+      texture.fillRect(i, 0, 1, 256);
+    }
+    return canvas.toDataURL().split(',')[1];
+  });
+  await page.route('**/terrarium/**', route => route.fulfill({
+    contentType:'image/png',body:Buffer.from(dem,'base64'),
+  }));
+  const tileResponse = page.waitForResponse(response => response.url().includes('/terrarium/') && response.ok());
   await terrain.check();
+  await tileResponse;
+  await expect.poll(() => page.evaluate(() => window.__floodscopeMap?.getLayer('ex-shade')?.type))
+    .toBe('hillshade');
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('ex-shade','visibility')))
     .toBe('visible');
@@ -449,7 +470,7 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
     window.__floodscopeMap?.getLayoutProperty('ex-shade','visibility')))
     .toBe('none');
   await expect.poll(()=>hasLayer(page,'ex-blocks')).toBe(true);
-  await expect(page.getByLabel('Building colors')).toHaveValue('susceptibility');
+  await expect(page.getByLabel('Building colors',{exact:true}).first()).toContainText('Model susceptibility');
   await page.getByRole('button',{name:'Explore 3D buildings'}).click();
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('ex-blocks','visibility')))
@@ -479,7 +500,7 @@ test('retrospective Flood panel displays model tiles, mapped footprint and real 
   await page.getByRole('button',{name:'Switch to dark mode'}).click();
   expect(await hasLayer(page,'fs-flood-classes')).toBe(true);
   expect(await hasLayer(page,'fs-historical-footprint-line')).toBe(true);
-  await page.getByRole('button',{name:'Weather'}).click();
+  await page.getByRole('button',{name:'Weather',exact:true}).click();
   await page.getByRole('tab',{name:'Monitor'}).click();
   await expect.poll(() => page.evaluate(() =>
     window.__floodscopeMap?.getLayoutProperty('fs-flood-classes','visibility')))
@@ -514,21 +535,21 @@ test('terrain predictor remains visible when retrospective event metadata is una
     body:JSON.stringify({type:'FeatureCollection',features:[]})
   }));
 
-  await page.goto('http://127.0.0.1:5173/?flood=1',{waitUntil:'domcontentloaded'});
-  const selector=page.getByRole('combobox',{name:'Terrain predictor'});
+  await page.goto('http://127.0.0.1:5173/?layers=1',{waitUntil:'domcontentloaded'});
+  const selector=page.getByLabel('Terrain predictor',{exact:true}).first();
   await expect(selector).toBeVisible();
-  await expect(page.getByRole('button',{name:'Retry study layers'})).toBeVisible();
-  await selector.selectOption('hand');
+  await selector.click();
+  await page.getByRole('button',{name:'HAND',exact:true}).click();
   await expect.poll(()=>hasLayer(page,'fs-flood-predictor'),{timeout:12000}).toBe(true);
-  await expect(page.getByRole('link',{name:'Explore model validation'}))
-    .toHaveAttribute('href','/analytics');
+  await expect(page.getByText('How the color scale works')).toBeVisible();
+  await expect(page.getByText(/middle 96%/)).not.toBeVisible();
 });
 
 test('rainfall archive shows UTC daily context and non-attribution caveat', async ({page}) => {
   await mockServices(page);
   await page.goto('http://127.0.0.1:5173/?archive=1',{waitUntil:'domcontentloaded'});
   await expect(page.getByRole('tab',{name:'Rainfall archive'})).toHaveAttribute('aria-selected','true');
-  await expect(page.getByRole('heading',{name:'Rainfall around 26 August 2026'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Rainfall around 2026-08-26 UTC'})).toBeVisible();
   await expect(page.getByText(/does not attribute or predict flooding/i)).toBeVisible();
 });
 
@@ -537,8 +558,30 @@ test('spatial-pattern reach links synchronize the reach map selection', async ({
     status:200,contentType:'application/json',body:JSON.stringify(analyticsReport)
   }));
   await page.goto('http://127.0.0.1:5173/analytics/spatial-pattern',{waitUntil:'domcontentloaded'});
-  await page.getByRole('link',{name:'R010'}).click();
-  await expect(page).toHaveURL(/\/analytics\/exposure\?reach=R010$/);
-  await expect(page.getByRole('combobox',{name:'Zoom to reach'})).toHaveValue('R010');
+  await expect(page.getByRole('heading',{name:'Local Moran’s I by reach'})).toBeVisible();
+  await page.getByText('Show reach statistics', {exact:false}).click();
+  await page.getByRole('link',{name:'R010',exact:true}).click();
+  await expect(page).toHaveURL(/\/analytics\/exposure\?reach=R010#reach-map$/);
+  await expect(page.getByRole('slider',{name:'River reach from upstream to downstream'})).toHaveAttribute('aria-valuetext','R010');
   await expect(page.getByRole('heading',{name:'R010 · reach details'})).toBeVisible();
+  await page.route('**/api/exposure/river-profile', route => route.fulfill({json:{
+    source:'fixture',resolution_m:30,route_length_km:10,terrain_half_width_m:100,
+    offsets_m:[-100,0,100],surface_elevations_m:[[210,200,210],[195,180,195],[170,150,170]],
+    points:[0,7.5,10].map((distance_km,index)=>({
+      distance_km,longitude:85.25,latitude:27.9-index*.01,elevation_m:200-index*20,
+    })),
+  }}));
+  await page.getByRole('button',{name:'Load 3D'}).click();
+  const position=page.getByRole('slider',{name:'Route position along the mapped river'});
+  await expect(position).toHaveAttribute('aria-valuetext',/7.5 km downstream/);
+  const canvas=await page.locator('.ex-terrain-canvas').boundingBox();
+  const controls=await page.locator('.ex-terrain-control-panel').boundingBox();
+  expect(controls.x).toBeGreaterThanOrEqual(canvas.x+canvas.width);
+  await page.getByRole('link',{name:/Open R010 on the main map/}).click();
+  await expect(page).toHaveURL(/layers=1&reach=R010$/);
+  const reachSlider = page.getByRole('slider',{name:'River reach from upstream to downstream'});
+  await expect(reachSlider).toHaveAttribute('aria-valuetext','R010');
+  await reachSlider.focus();
+  await page.keyboard.press('Home');
+  await expect(reachSlider).toHaveAttribute('aria-valuetext','Entire corridor');
 });

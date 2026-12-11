@@ -22,7 +22,7 @@
 .glacier-kicker{display:flex;align-items:center;gap:6px;color:#438e90;font-size:9px;font-weight:900;letter-spacing:1.1px}
 .glacier-control{display:block;margin-top:22px}
 .glacier-control>span:first-child{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#657c84;font-size:10px;font-weight:700}
-.glacier-control strong{font-family:Manrope,'DM Sans',sans-serif;color:#285d64;font-size:12px;white-space:nowrap}
+.glacier-control strong{font-family: var(--app-font);color:#285d64;font-size:12px;white-space:nowrap}
 .glacier-control input[type=range]{width:100%;margin:12px 0 4px;accent-color:#278d8b}
 .glacier-range-ends{display:flex;justify-content:space-between;color:#9aa8ad;font-size:9px}
 .glacier-control-note{display:block;color:#9aa8ad;font-size:9px;line-height:1.55;margin-top:8px}
@@ -30,7 +30,7 @@
 .glacier-result-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .glacier-result-top>span:first-child{display:flex;align-items:center;gap:7px;color:#b1d8d6;font-size:9px;font-weight:900;letter-spacing:1.1px}
 .glacier-scenario-badge{border:1px solid #f1c48b66;background:#f1c48b16;color:#f0c58f;border-radius:20px;padding:5px 8px;font-size:8px;font-weight:800;white-space:nowrap}
-.glacier-result-value{margin:19px 0 6px;font-family:Manrope,'DM Sans',sans-serif;font-size:42px;font-weight:800;letter-spacing:-1.6px}
+.glacier-result-value{margin:19px 0 6px;font-family: var(--app-font);font-size:42px;font-weight:800;letter-spacing:-1.6px}
 .glacier-result-value small{font-size:15px;letter-spacing:0;color:#a8c9cd}
 .glacier-scenario-result>p{font-size:10px;line-height:1.65;color:#b3c9ce;margin:0 0 16px}
 .glacier-equation{display:grid;gap:7px;padding:13px 0;border-top:1px solid #ffffff20;border-bottom:1px solid #ffffff20;color:#d4e5e6;font-size:9px}

@@ -1,3 +1,4 @@
+import ScrollSelect from "./ScrollSelect";
 import { useEffect, useState } from "react";
 import {
   Bar,
@@ -104,13 +105,9 @@ export default function FloodResearchInsights() {
               <h3>Spatial model comparison</h3>
               <p>Mean ± standard deviation from the published spatial-validation summary.</p>
             </div>
-            <label>
-              <span className="sr-only">Model metric</span>
-              <select aria-label="Model metric" value={metric} onChange={event => setMetric(event.target.value)}>
-                {Object.entries(metricLabels).map(([id, label]) =>
-                  <option value={id} key={id}>{label}</option>)}
-              </select>
-            </label>
+            <ScrollSelect label="Model metric" value={metric}
+              options={Object.entries(metricLabels).map(([value, label]) => ({value, label}))}
+              onChange={setMetric} />
             <button
               type="button"
               className="button secondary analytics-download-button"

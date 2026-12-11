@@ -1,3 +1,4 @@
+import ScrollSelect from "../components/ScrollSelect";
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, BookOpen, FileJson, Search, Trash2, Upload } from 'lucide-react';
@@ -98,17 +99,16 @@ export default function Data() {
         <Link to="/methods" className="button secondary">
           <BookOpen size={16}/> Methods &amp; limitations <ArrowUpRight size={14}/>
         </Link>
-        <label className="fs-crs-field" htmlFor="fs-upload-crs">Source CRS
-          <select id="fs-upload-crs" value={sourceCRS}
-            onChange={event => setSourceCRS(event.target.value as UploadSource)}>
-            <option value="auto">Auto detect</option>
-            <option value="EPSG:4326">WGS 84 · EPSG:4326</option>
-            <option value="EPSG:3857">Web Mercator · EPSG:3857</option>
-            <option value="EPSG:32644">UTM 44N · EPSG:32644</option>
-            <option value="EPSG:32645">UTM 45N · EPSG:32645</option>
-            <option value="EPSG:32646">UTM 46N · EPSG:32646</option>
-          </select>
-        </label>
+        <div className="fs-crs-field">
+          <span>Source CRS</span>
+          <ScrollSelect label="Source CRS" value={sourceCRS}
+            options={[
+              {value:"auto",label:"Auto detect"}, {value:"EPSG:4326",label:"WGS 84 · EPSG:4326"},
+              {value:"EPSG:3857",label:"Web Mercator · EPSG:3857"},
+              ...[44,45,46].map(zone => ({value:`EPSG:326${zone}`,label:`UTM ${zone}N · EPSG:326${zone}`})),
+            ]}
+            onChange={value => setSourceCRS(value as UploadSource)} />
+        </div>
       <label htmlFor="fs-upload-file" className="fs-data-upload">
         <Upload size={17}/>{importing ? 'Uploading…' : 'Upload data'}
         <input id="fs-upload-file" type="file" accept=".geojson,.json,.zip" disabled={importing}

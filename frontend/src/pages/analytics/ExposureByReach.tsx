@@ -1,4 +1,5 @@
-import { useState } from "react";
+import ScrollSelect from "../../components/ScrollSelect";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Download } from "lucide-react";
 import {
@@ -17,7 +18,7 @@ import ExposurePanel from "../../components/ExposurePanel";
 import DownstreamTerrainPreview from "../../components/DownstreamTerrainPreview";
 import ReachSourcesPanel from "../../components/ReachSourcesPanel";
 import ReachWeatherPanel from "../../components/ReachWeatherPanel";
-import { Notice, SectionHead } from "../../components/UI";
+import { SectionHead } from "../../components/UI";
 import { fmt } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import { indicators, ramp, value } from "../../lib/exposure";
@@ -43,7 +44,14 @@ export default function ExposureByReach() {
     .filter((item): item is number => item != null && Number.isFinite(item));
   const min = values.length ? Math.min(...values) : 0;
   const max = values.length ? Math.max(...values) : 0;
-  const channelDistance = selected?.channel_km ?? 0;
+  const channelDistance = selected
+    ? rows.filter((row) => row.reach_id.localeCompare(selected.reach_id, undefined, { numeric: true }) < 0)
+      .reduce((distance, row) => distance + row.channel_km, 0) + selected.channel_km / 2
+    : undefined;
+  useEffect(() => {
+    if (!selectedReach || window.location.hash !== "#reach-map") return;
+    document.getElementById("reach-map")?.scrollIntoView({ block: "start" });
+  }, [selectedReach]);
   const chartRows = filteredRows.map((row) => {
     const interval = metric === "building_exposure_pct"
       ? [row.building_exposure_ci_lower_pct, row.building_exposure_ci_upper_pct]
@@ -124,17 +132,10 @@ export default function ExposureByReach() {
             <Download size={15} /> Download chart CSV
           </button>
         </div>
-        <label className="analytics-select">
-          Indicator
-          <select
-            value={metric}
-            onChange={(event) => setMetric(event.target.value as keyof typeof indicators)}
-          >
-            {Object.entries(indicators).map(([key, [title, suffix]]) => (
-              <option key={key} value={key}>{title} {suffix}</option>
-            ))}
-          </select>
-        </label>
+        <ScrollSelect label="Chart indicator" value={metric}
+          options={Object.entries(indicators).map(([value, [label, unit]]) => ({ value, label: `${label} ${unit}`.trim() }))}
+          onChange={(value) => setMetric(value as keyof typeof indicators)}
+        />
         {filteredRows.length ? (
           <div className="analytics-bar-chart">
             <ResponsiveContainer width="100%" height="100%">
@@ -187,6 +188,7 @@ export default function ExposureByReach() {
 
       <div className="analytics-map-grid">
         <section className="panel analytics-map-card">
+          <div id="reach-map" />
           <SectionHead
             title="Reach map"
             subtitle="Click a reach or choose one in the layer controls to inspect its mapped attributes."
@@ -230,6 +232,15 @@ export default function ExposureByReach() {
                 {intervalLabel(selected.road_asset_exposure_ci_lower_pct, selected.road_asset_exposure_ci_upper_pct)}
               </dd>
             </div>
+            <div><dt>Mapped impact area</dt><dd>{value(selected, "area_ha")}</dd></div>
+
+          </dl>
+        ) : (
+          <p>Select a reach in the chart, map, or table.</p>
+        )}
+        {selected && <details className="analytics-disclosure">
+          <summary>Terrain and normalized measures</summary>
+          <dl>
             <div><dt>Mapped impact area · per river km</dt><dd>{value(selected, "area_ha")} · {value(selected, "impact_ha_per_channel_km")}</dd></div>
             <div><dt>Buildings exposed per river km</dt><dd>{value(selected, "buildings_exposed_per_channel_km")}</dd></div>
             <div><dt>Exposed road km per river km</dt><dd>{value(selected, "roads_exposed_km_per_channel_km")}</dd></div>
@@ -243,11 +254,9 @@ export default function ExposureByReach() {
             <div><dt>Mean slope</dt><dd>{fmt(selected.slope_mean_deg, 2)}°</dd></div>
             <div><dt>Mean valley width</dt><dd>{fmt(selected.valley_width_mean_m, 0)} m</dd></div>
             <div><dt>Mean channel gradient</dt><dd>{fmt(selected.channel_gradient_mean, 4)} ratio</dd></div>
-            <div><dt>Local spatial pattern</dt><dd>{selected.cluster || "Unavailable"}</dd></div>
+
           </dl>
-        ) : (
-          <p>Select a reach in the chart, map, or table to see its metrics here.</p>
-        )}
+        </details>}
       </section>
 
       <section className="panel analytics-table-card">
@@ -259,7 +268,7 @@ export default function ExposureByReach() {
           <table>
             <thead>
               <tr>
-                {["Reach", "Coverage", "Buildings", "Roads", "Impact", "Spatial pattern"].map((heading) => <th key={heading}>{heading}</th>)}
+                {["Reach", "Coverage", "Buildings", "Roads", "Impact"].map((heading) => <th key={heading}>{heading}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -270,36 +279,29 @@ export default function ExposureByReach() {
                     <td>
                       {fmt(row.buildings_exposed)} / {fmt(row.observed_buildings)}
                       <small>{value(row, "building_exposure_pct")} · CI {intervalLabel(row.building_exposure_ci_lower_pct, row.building_exposure_ci_upper_pct)}</small>
-                      <small>{value(row, "buildings_exposed_per_channel_km")} per river km</small>
                     </td>
                     <td>
                       {fmt(row.roads_exposed_km, 2)} / {fmt(row.observed_road_km, 2)} km
                       <small>Length share {value(row, "road_exposure_pct")}</small>
-                      <small>Way share {value(row, "road_asset_exposure_pct")} · CI {intervalLabel(row.road_asset_exposure_ci_lower_pct, row.road_asset_exposure_ci_upper_pct)}</small>
-                      <small>{value(row, "roads_exposed_km_per_channel_km")} per river km</small>
                     </td>
-                    <td>{value(row, "area_ha")} · {value(row, "impact_ha_per_channel_km")} per river km</td>
-                    <td>{row.cluster || "Unavailable"}<small>I {value(row, "local_i")} · p {fmt(row.local_p, 3)} · q {value(row, "local_q")}</small></td>
+                    <td>{value(row, "area_ha")}</td>
                   </tr>
-              )) : <tr><td colSpan={6} className="table-empty">No reaches meet this coverage threshold.</td></tr>}
+              )) : <tr><td colSpan={5} className="table-empty">No reaches meet this coverage threshold.</td></tr>}
             </tbody>
           </table>
         </div>
       </section>
 
-      {selected ? (
-        <>
-          <ReachWeatherPanel reachId={selected.reach_id} />
-          <ReachSourcesPanel reachId={selected.reach_id} />
-        </>
-      ) : (
-        <Notice>Select a reach to load its historical weather context and source record.</Notice>
-      )}
+      {selected && <details className="panel analytics-disclosure">
+        <summary>Weather and source records · {selected.reach_id}</summary>
+        <ReachWeatherPanel reachId={selected.reach_id} />
+        <ReachSourcesPanel reachId={selected.reach_id} />
+      </details>}
 
       <section className="panel analytics-terrain">
         <SectionHead
           title="Downstream terrain path"
-          subtitle="Explore how elevation changes along the river. Play or drag the marker to move downstream; it stays synchronized with the map and elevation profile. This is terrain context, not simulated floodwater."
+          subtitle="Follow the mapped river and compare terrain elevation along the route."
         />
         <button
           type="button"
@@ -315,18 +317,10 @@ export default function ExposureByReach() {
             selectedDistanceKm={channelDistance}
           />
         )}
-        {selected && (
-          <p>Terrain marker follows {selected.reach_id} at approximately {fmt(channelDistance, 2)} km along the mapped channel.</p>
-        )}
-        <Link to={`/analytics/exposure${selectedReach ? `?reach=${encodeURIComponent(selectedReach)}` : ""}`}>
-          Open selected reach in the exposure map →
-        </Link>
+        {selected && <Link className="terrain-reach-link" to={`/?layers=1&reach=${encodeURIComponent(selected.reach_id)}`}>
+          Open {selected.reach_id} on the main map →
+        </Link>}
       </section>
-
-      <Notice>
-        The filter does not rerun Global Moran’s I or adjusted local tests.
-        Statistical results remain based on the full eligible reach set.
-      </Notice>
     </div>
   );
 }

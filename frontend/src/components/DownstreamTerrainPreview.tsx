@@ -448,29 +448,6 @@ export default function DownstreamTerrainPreview({
           </p>
         </div>
         <aside className="ex-terrain-control-panel">
-          <p className="ex-terrain-context">
-            The marker follows the river centerline and moves on the map and
-            elevation profile. It shows terrain elevation—not simulated water
-            depth, speed, or flood flow.
-          </p>
-          <div className="ex-terrain-stats">
-            <div>
-              <span>DOWNSTREAM POSITION</span>
-              <strong>{fmt(activePoint.distance_km, 1)} km</strong>
-            </div>
-            <div>
-              <span>TERRAIN ELEVATION</span>
-              <strong>
-                {activePoint.elevation_m == null
-                  ? "Unavailable"
-                  : `${fmt(activePoint.elevation_m, 0)} m`}
-              </strong>
-            </div>
-            <div>
-              <span>ROUTE LENGTH</span>
-              <strong>{fmt(profile.route_length_km, 2)} km</strong>
-            </div>
-          </div>
           <div className="ex-terrain-controls">
             <div className="ex-terrain-actions">
               <button
@@ -516,6 +493,26 @@ export default function DownstreamTerrainPreview({
               />
             </label>
           </div>
+          <p className="ex-terrain-context">Play or drag to move along the river. The marker shows distance and elevation on the 3D terrain, map, and profile. Playback speed is illustrative.</p>
+          <div className="ex-terrain-stats">
+            <div>
+              <span>DOWNSTREAM POSITION</span>
+              <strong>{fmt(activePoint.distance_km, 1)} km</strong>
+            </div>
+            <div>
+              <span>TERRAIN ELEVATION</span>
+              <strong>
+                {activePoint.elevation_m == null
+                  ? "Unavailable"
+                  : `${fmt(activePoint.elevation_m, 0)} m`}
+              </strong>
+            </div>
+            <div>
+              <span>ROUTE LENGTH</span>
+              <strong>{fmt(profile.route_length_km, 2)} km</strong>
+            </div>
+          </div>
+
         </aside>
       </div>
       <div className="ex-terrain-profile-labels">
@@ -573,10 +570,7 @@ export default function DownstreamTerrainPreview({
         <span>Upstream · Rasuwagadhi · 0 km</span>
         <span>Downstream · Galchhi · {fmt(profile.route_length_km, 1)} km</span>
       </div>
-      <p className="ex-terrain-disclaimer">
-        {profile.interpretation} Terrain beside the channel is visual context;
-        the mesh is not to geographic scale.
-      </p>
+
     </div>
   );
 }

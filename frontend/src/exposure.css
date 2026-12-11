@@ -370,7 +370,7 @@
 }
 .ex-terrain-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.8fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(235px, 0.8fr);
   align-items: start;
   gap: 16px;
 }
@@ -390,7 +390,7 @@
   background: #fbfcfc;
 }
 .ex-terrain-canvas {
-  height: 410px;
+  height: clamp(290px, 36vw, 410px);
   min-width: 0;
   overflow: hidden;
   border: 1px solid #294854;
@@ -508,12 +508,11 @@
   .ex-analytics-map-grid {
     grid-template-columns: 1fr;
   }
-  .ex-terrain-layout { grid-template-columns: 1fr; }
-  .ex-terrain-control-panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .ex-terrain-context { grid-column: 1 / -1; }
   .ex-terrain-controls { border-top: 0; padding-top: 0; }
 }
 @media (max-width: 680px) {
+  .ex-terrain-layout { grid-template-columns: 1fr; }
   .ex-coverage-filter {
     grid-template-columns: 1fr;
   }

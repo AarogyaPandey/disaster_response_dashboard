@@ -1,3 +1,4 @@
+import ScrollSelect from "./ScrollSelect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ml, {
   type GeoJSONSource,
@@ -199,7 +200,7 @@ export default function ExposurePanel({
     if (!fs.length) return;
     const b = new ml.LngLatBounds();
     fs.forEach((f) => bounds(f.geometry.coordinates, b));
-    const left = map.getCanvas().clientWidth > 760 ? 340 : 32;
+    const left = selectedReach === undefined && map.getCanvas().clientWidth > 760 ? 340 : 32;
     if (detail) {
       const { focus_lon, focus_lat } = fs[0].properties;
       const center =
@@ -258,20 +259,10 @@ export default function ExposurePanel({
       type: "fill",
       paint: {
         "fill-opacity": [
-          "case",
-          ["boolean", ["feature-state", "selected"], false],
-          0.82,
-          [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            9,
-            0.68,
-            13,
-            0.28,
-            16,
-            0.09,
-          ],
+          "interpolate", ["linear"], ["zoom"],
+          9, ["case", ["boolean", ["feature-state", "selected"], false], 0.82, 0.68],
+          13, ["case", ["boolean", ["feature-state", "selected"], false], 0.82, 0.28],
+          16, ["case", ["boolean", ["feature-state", "selected"], false], 0.82, 0.09],
         ],
       },
     });
@@ -516,26 +507,31 @@ export default function ExposurePanel({
     styleRevision,
   ]);
   useEffect(() => {
-    if (!map || !data) return;
+    if (!map?.getLayer("ex-reaches") || !data) return;
     if (terrain && !map.getSource("ex-relief"))
       map.addSource("ex-relief", {
-        type: "raster",
+        type: "raster-dem",
+        encoding: "terrarium",
         tiles: [
-          "https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}",
+          "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
         ],
         tileSize: 256,
-        maxzoom: 16,
-        attribution: "Hillshade © Esri",
+        maxzoom: 13,
+        attribution: "Elevation tiles © Mapzen / AWS Open Data",
       });
     if (terrain && !map.getLayer("ex-shade"))
       map.addLayer(
         {
           id: "ex-shade",
-          type: "raster",
+          type: "hillshade",
           source: "ex-relief",
-          paint: { "raster-opacity": 0.38, "raster-fade-duration": 0 },
+          paint: {
+            "hillshade-exaggeration": 0.6,
+            "hillshade-shadow-color": "#192935",
+            "hillshade-highlight-color": "#fff7e1",
+          },
         },
-        "ex-outline",
+        "ex-reaches",
       );
     if (map.getLayer("ex-shade"))
       map.setLayoutProperty(
@@ -685,18 +681,13 @@ export default function ExposurePanel({
     <section className="ex-panel">
       <small>2026-08-26 UTC · OBSERVED IMPACT</small>
       <strong>Bhote Koshi–Trishuli</strong>
-      <select
-        aria-label="Map indicator"
-        value={metric}
-        onChange={(e) => setMetric(e.target.value as typeof metric)}
-      >
-        {Object.entries(indicators).map(([k, [label, u]]) => (
-          <option key={k} value={k}>
-            {label} {u}
-          </option>
-        ))}
-        <option value="cluster">Local clusters · adjusted</option>
-      </select>
+      <ScrollSelect label="Map indicator" value={metric}
+        options={[
+          ...Object.entries(indicators).map(([value, [label, unit]]) => ({ value, label: `${label} ${unit}`.trim() })),
+          { value: "cluster", label: "Local spatial pattern" },
+        ]}
+        onChange={(value) => setMetric(value as Key | "cluster")}
+      />
       {metric === "cluster" ? (
         <div className="ex-key">
           {Object.entries(clusters).map(([k, c]) => (
@@ -716,36 +707,30 @@ export default function ExposurePanel({
       ) : (
         <small>No estimates</small>
       )}
-      <select
-        aria-label="Zoom to reach"
-        value={selected}
-        onChange={(e) => {
-          select(e.target.value);
-          focus(e.target.value, three && !!e.target.value);
-        }}
-      >
-        <option value="">Entire corridor</option>
-        {features?.map((f) => (
-          <option key={f.properties.reach_id}>{f.properties.reach_id}</option>
-        ))}
-      </select>
-      <div className="ex-building-style">
-        <label htmlFor="building-color-mode">Building colors</label>
-        <select
-          id="building-color-mode"
-          value={buildingColorMode}
-          onChange={(event) => {
-            const mode = event.target.value;
-            if (mode === "overlap" || mode === "susceptibility")
-              setBuildingColorMode(mode);
-          }}
-        >
-          <option value="overlap">Mapped flood overlap</option>
-          <option value="susceptibility" disabled={!susceptibilityClasses.length}>
-            Model susceptibility · 30 m
-          </option>
-        </select>
-      </div>
+      <label className="reach-scrubber">
+        <span>River reach <strong>{selected || "Entire corridor"}</strong></span>
+        <input type="range" min={0} max={features?.length ?? 0} step={1}
+          aria-label="River reach from upstream to downstream"
+          aria-valuetext={selected || "Entire corridor"}
+          value={(features?.findIndex((feature) => feature.properties.reach_id === selected) ?? -1) + 1}
+          onChange={(event) => select(features?.[Number(event.currentTarget.value) - 1]?.properties.reach_id ?? "")}
+        />
+        <small>Entire corridor → downstream</small>
+      </label>
+      {selected && (
+        <Link to={selectedReach === undefined
+          ? `/analytics/exposure?reach=${encodeURIComponent(selected)}#reach-map`
+          : `/?layers=1&reach=${encodeURIComponent(selected)}`}>
+          {selectedReach === undefined ? "View reach analysis" : "Open reach on the main map"} →
+        </Link>
+      )}
+      <ScrollSelect label="Building colors" value={buildingColorMode}
+        options={[
+          { value: "overlap", label: "Mapped flood overlap" },
+          { value: "susceptibility", label: "Model susceptibility · 30 m", disabled: !susceptibilityClasses.length },
+        ]}
+        onChange={(value) => setBuildingColorMode(value as BuildingColorMode)}
+      />
       {susceptibilityError && (
         <small role="status">{susceptibilityError}</small>
       )}
@@ -837,13 +822,13 @@ export default function ExposurePanel({
         <input
           type="checkbox"
           checked={terrain}
-          onChange={(event) => relief(event.currentTarget.checked)}
+          onChange={(event) => {
+            warn("");
+            relief(event.currentTarget.checked);
+          }}
         />
       </label>
       {warning && <small role="alert">{warning}</small>}
-      <Link to={`/analytics/exposure${selectedReach ? `?reach=${encodeURIComponent(selectedReach)}` : ""}`}>
-        Open selected reach in the exposure map →
-      </Link>
     </section>
   );
 }

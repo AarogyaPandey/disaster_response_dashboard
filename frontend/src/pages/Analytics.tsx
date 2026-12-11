@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useSearchParams, useOutletContext } from "react-router-dom";
 import { Printer, Download } from "lucide-react";
 import { Notice, PageHeader } from "../components/UI";
-import { fmt } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
 import { useReport, type Key, type Report, type Row } from "../lib/exposure";
 import type { AnalyticsContext } from "./analytics/types";
@@ -53,7 +52,6 @@ export default function Analytics() {
     metric,
     setMetric,
   };
-  const summary = data.summary;
   const allDataColumns = Array.from(
     new Set(rows.flatMap((row) => Object.keys(row))),
   ).filter((column) => !column.startsWith("focus_"));
@@ -74,17 +72,6 @@ export default function Analytics() {
           </button>
         }
       />
-      <section className="analytics-command" aria-label="Analytics controls">
-        <div>
-          <span className="analytics-status-dot" />
-          <strong>Historical study</strong>
-          <span>Source-backed reach analysis</span>
-        </div>
-        <div className="analytics-command-metrics">
-          <span>{fmt(summary.covered_reaches)} of {rows.length} reaches assessed</span>
-          <span>{fmt(summary.coverage_pct, 2)}% corridor coverage</span>
-        </div>
-      </section>
       <nav className="analytics-tabs" aria-label="Analytics sections">
         {tabs.map((tab) => (
           <NavLink

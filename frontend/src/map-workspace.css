@@ -327,7 +327,7 @@ html[data-theme="dark"] .fs-data-table td { border-color: #36465e; }
 }
 .fs-national-panel-head { padding: 16px 17px 11px; align-items: center; }
 .fs-national-panel-head h1 {
-  margin: 0; font-family:Manrope,'DM Sans',sans-serif;
+  margin: 0; font-family: var(--app-font);
   font-size: 17px; letter-spacing: -.7px; color: var(--fs-ink);
 }
 .fs-monitor-tabs {
@@ -1110,7 +1110,7 @@ html[data-theme="dark"] .fs-map-page--workspace .fs-geo-filter-fields {
 }
 
 :root {
-  --fs-display: Manrope, "DM Sans", sans-serif;
+  --fs-display: var(--app-font);
   --fs-accent: #32777a;
   --fs-accent-soft: #e9f2ef;
   --fs-panel-width: 430px;
@@ -2307,3 +2307,53 @@ html[data-theme="dark"] {
   .fs-research-stability-heading {align-items:flex-start;}
 }
 
+
+/* Keep long menus inside their own scroll area on the map and in Analytics. */
+.scroll-select { min-width: 0; }
+.scroll-select summary, .analytics-disclosure > summary, .raster-scale-help > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.scroll-select summary {
+  padding: 8px 10px;
+  border: 1px solid var(--fs-line);
+  border-radius: 8px;
+  line-height: 1.4;
+}
+.scroll-select-options {
+  display: grid;
+  gap: 3px;
+  max-height: min(12rem, 32vh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 4px;
+}
+.scroll-select .scroll-select-options button {
+  padding: 7px 9px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+}
+.scroll-select .scroll-select-options button[aria-pressed="true"],
+.scroll-select .scroll-select-options button:hover {
+  background: var(--fs-accent-soft);
+  border-color: var(--fs-line);
+}
+.scroll-select button:disabled { opacity: .5; }
+.ex-panel .reach-scrubber { display: grid; gap: 5px; }
+.reach-scrubber span { display: flex; justify-content: space-between; gap: 8px; }
+.ex-panel .reach-scrubber input { width: 100%; margin: 0; }
+#reach-map { scroll-margin-top: 6rem; }
+.analytics-disclosure > summary { padding: 10px 0; }
+.terrain-reach-link { display: inline-block; margin: 12px 0 0 12px; }
+.raster-scale-help { font-size: .8rem; line-height: 1.5; }
+.analytics-moran-chart .recharts-text { font-family: var(--app-font); }
+.maplibregl-map, .maplibregl-popup { font-family: var(--app-font); }
+.local-moran-scroll { overflow-x: auto; }
+.local-moran-chart { height: 245px; min-width: 610px; }
+.analytics-workspace .analytics-tabs { overflow-x: auto; }
+.analytics-terrain .ex-terrain-controls { border-top: 0; padding-top: 0; }
+.analytics-terrain .ex-terrain-control-panel { background: var(--fs-surface); border-color: var(--fs-line); }

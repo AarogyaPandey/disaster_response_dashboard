@@ -1,5 +1,7 @@
 import { Link } from "react-router-dom";
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
   Cell,
   ReferenceLine,
@@ -43,6 +45,7 @@ export default function SpatialPattern() {
       Math.abs(point.spatialLag),
     ]),
   ) * 1.12;
+  const localChartRows = rows.map((row) => ({ reach: row.reach_id, score: row.local_i, q: row.local_q, cluster: row.cluster }));
   const globalIsSignificant = global.p != null && global.p <= 0.05;
   const globalSummary = global.statistic == null
     ? "There are not enough eligible reaches to calculate a global pattern."
@@ -57,7 +60,7 @@ export default function SpatialPattern() {
       <section className="analytics-spatial-intro">
         <SectionHead
           title="Do building exposure rates cluster along the river?"
-          subtitle="Moran’s I checks whether neighboring reaches have similar building-overlap rates. The graphic below shows both the overall pattern and reach-level results."
+          subtitle="Compare building exposure across consecutive river reaches."
         />
       </section>
 
@@ -163,12 +166,40 @@ export default function SpatialPattern() {
       <details className="analytics-spatial-explainer">
         <summary>How to read Moran’s I and the scatterplot</summary>
         <div className="analytics-spatial-explainer-grid">
-          <p><strong>Global Moran’s I</strong> summarizes whether nearby reaches tend to have similar rates (positive), different rates (negative), or little overall relationship (near zero). Its dashed-fit line shows the global score.</p>
+          <p><strong>Global Moran’s I</strong> summarizes whether nearby reaches tend to have similar rates (positive), different rates (negative), or little overall relationship (near zero). The gold line’s slope equals the global statistic.</p>
           <p><strong>Local Moran’s I</strong> looks for individual clusters and outliers. High–high and low–low dots indicate similar neighboring rates; high–low and low–high dots indicate a reach that differs from its neighbors.</p>
-          <p><strong>Significance</strong> is based on 9,999 random reassignment tests globally. Local results use adjusted q-values to account for testing multiple reaches; only q ≤ 0.05 is highlighted.</p>
+          <p><strong>Significance</strong> is based on {fmt(global.permutations)} random reassignments globally. Local results use adjusted q-values to account for testing multiple reaches; only q ≤ 0.05 is highlighted.</p>
         </div>
       </details>
 
+      <section className="panel analytics-spatial-card">
+        <SectionHead title="Local Moran’s I by reach"
+          subtitle="Positive bars indicate similarity with neighbors. Negative bars indicate contrast. Color marks reaches with adjusted q ≤ 0.05." />
+        {localRows.length ? (
+          <div className="local-moran-scroll">
+            <div className="local-moran-chart">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={localChartRows} margin={{ top: 14, right: 12, bottom: 4, left: 4 }}>
+                  <CartesianGrid vertical={false} stroke="var(--fs-line)" />
+                  <XAxis dataKey="reach" interval={0} tick={{ fontSize: 11 }} />
+                  <YAxis width={48} tick={{ fontSize: 11 }} />
+                  <ReferenceLine y={0} stroke="var(--fs-muted)" />
+                  <Tooltip labelFormatter={(reach) => `Reach ${reach}`}
+                    formatter={(value, _, item) => [
+                      `${fmt(Number(value), 3)} · adjusted q ${fmt(item.payload.q, 3)}`, "Local Moran’s I",
+                    ]} />
+                  <Bar dataKey="score" isAnimationActive={false} maxBarSize={32}>
+                    {localChartRows.map((row) => (
+                      <Cell key={row.reach} fill={row.q != null && row.q <= .05 ? clusterColors[row.cluster] ?? "#667784" : "#879da3"} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        ) : <p>Local statistics are unavailable for these reaches.</p>}
+        {localChartRows.some((row) => row.score == null) && <p>Reaches without a local estimate have no bar.</p>}
+      </section>
       <section className="panel analytics-local-card">
         <SectionHead
           title="Reach-level statistics"
@@ -191,7 +222,7 @@ export default function SpatialPattern() {
               <tbody>
                 {localRows.map((row) => (
                   <tr key={row.reach_id}>
-                    <td><Link to={`/analytics/exposure?reach=${encodeURIComponent(row.reach_id)}`}>{row.reach_id}</Link></td>
+                    <td><Link to={`/analytics/exposure?reach=${encodeURIComponent(row.reach_id)}#reach-map`}>{row.reach_id}</Link></td>
                     <td>{fmt(row.building_exposure_pct, 2)}%</td>
                     <td>{fmt(row.local_i, 4)}</td>
                     <td>{fmt(row.local_p, 4)}</td>
@@ -205,11 +236,7 @@ export default function SpatialPattern() {
         </details>
       </section>
 
-      <Notice>
-        The river sequence is short and has uneven coverage. These are exploratory
-        spatial patterns, not evidence of cause; a non-significant result does not
-        prove there is no pattern.
-      </Notice>
+      <Notice>Interpret these results as exploratory given the short river sequence and uneven coverage.</Notice>
     </div>
   );
 }

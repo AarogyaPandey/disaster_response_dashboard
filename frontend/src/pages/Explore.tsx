@@ -1,3 +1,4 @@
+import ScrollSelect from "../components/ScrollSelect";
 import ExposurePanel from '../components/ExposurePanel';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -328,12 +329,10 @@ export default function Explore() {
       >
         {panelSection === 'weather' && (tab === 'monitor' || tab === 'forecast') && <>
           <div className="fs-national-control-row">
-            <label htmlFor="fs-variable">INDICATOR</label>
-            <select id="fs-variable" value={variable}
-              onChange={event => setVariable(event.target.value as WeatherVariable)}>
-              <option value="temperature">Temperature (°F)</option>
-              <option value="precipitation">Precipitation (mm)</option>
-            </select>
+            <ScrollSelect label="Weather indicator" value={variable}
+              options={[{value: "temperature", label: "Temperature (°F)"}, {value: "precipitation", label: "Precipitation (mm)"}]}
+              onChange={value => setVariable(value as WeatherVariable)} />
+
           </div>
           {loading && <div className="fs-compact-loading">Loading Nepal weather…</div>}
           {frameBusy && !loading && <div className="fs-national-frame-loading">Updating weather map…</div>}
@@ -489,15 +488,9 @@ export default function Explore() {
             />
           </label>
           <div className="fs-flood-predictor">
-            <label htmlFor="flood-predictor">Terrain predictor map</label>
-            <select id="flood-predictor" aria-label="Terrain predictor"
-              value={selectedPredictor}
-              disabled={!floodPredictors.length}
-              onChange={event => setSelectedPredictor(event.target.value)}>
-              <option value="">Off · study basemap</option>
-              {floodPredictors.map(item =>
-                <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
+            <ScrollSelect label="Terrain predictor" value={selectedPredictor}
+              options={[{value: "", label: "Off · study basemap"}, ...floodPredictors.map(item => ({value: item.id, label: item.label}))]}
+              onChange={setSelectedPredictor} />
             {predictorBusy && <small role="status">Loading predictor catalog…</small>}
             {predictorError && <small className="fs-flood-predictor-error" role="alert">
               {predictorError}{' '}
@@ -529,17 +522,19 @@ export default function Explore() {
               ) : (
                 <div
                   className="fs-flood-raster-legend"
-                  title="Colors use a 2nd–98th percentile stretch to make terrain variation easier to see; values outside that range use the end colors."
-                  aria-label="Raster color scale. The displayed stretch uses the 2nd to 98th percentile; values outside the range use the end colors."
+                  aria-label="Raster color scale"
                 >
                   <i style={{ background: `linear-gradient(90deg,${activePredictor.palette.join(',')})` }} />
                   <span>{activePredictor.min?.toLocaleString(undefined, { maximumFractionDigits: 2 })} {activePredictor.units}</span>
                   <span>{activePredictor.max?.toLocaleString(undefined, { maximumFractionDigits: 2 })} {activePredictor.units}</span>
                 </div>
               )}
-              <small className="fs-flood-predictor-note">
-                Predictor data are not a flood forecast. Turn off ML susceptibility to inspect this layer clearly.
-              </small>
+              {!activePredictor.categories.length && (
+                <details className="raster-scale-help">
+                  <summary>How the color scale works</summary>
+                  <small>The color scale spans the 2nd to 98th percentile, the middle 96% of raster values. Values beyond either end share the nearest end color. The underlying measurements stay the same.</small>
+                </details>
+              )}
             </>}
           </div>
           <div className="fs-flood-section-label">Exposure</div>
