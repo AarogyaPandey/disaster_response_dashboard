@@ -137,7 +137,10 @@ def test_research_diagnostics_keep_source_provenance_and_shap_caveat():
     assert result["source"]["commit"] == "d6a1f66bef1e885a2c210d888e12c47d879051c5"
     xgb = next(item for item in result["model_comparison"] if item["model"] == "XGBoost")
     assert abs(xgb["metrics"]["pr_auc"]["mean"] - 0.9631498245) < 1e-8
-    assert len(result["no_downstream_spatial_folds"]) == 5
+    folds = result["no_downstream_spatial_folds"]
+    assert len(folds) == 5
+    assert abs(folds[0]["recall"] - 0.7616421568627451) < 1e-12
+    assert all(0 <= fold["recall"] <= 1 for fold in folds)
     assert len(result["susceptibility_classes"]) == 5
     assert result["susceptibility_classes"][-1]["building_flood_intersected_pct"] > 98
     assert "downstream_km" in result["shap"]["caution"]

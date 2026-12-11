@@ -9,7 +9,7 @@
 ## First prototype
 
 - React / TypeScript / Vite with professional multipage design and Lucide React icons
-- Map workspace with Event, Weather, Layers and Tools sections; historical rainfall context, editable study overlays, candidate review points and user GeoJSON/shapefile layers
+- Map workspace with Event, Weather, Layers and Tools sections; historical rainfall context, editable study overlays and user GeoJSON/shapefile layers
 - MapLibre with persistent light/dark basemaps, source-backed administrative filters, weather Point/Grid views and UTC forecast controls
 - FLOOD view: 2026 historical mapped extent, 30 m XGBoost susceptibility raster tiles, class identification and sourced validation indicators
 - On-demand HAND, TWI, log(SPI), elevation, slope, channel-distance, curvature, vegetation and land-cover predictor overlays
@@ -132,11 +132,12 @@ The source-verified ML artifacts from the Practical ML repository are included u
 The dashboard opens directly to the retrospective Event brief on Esri World
 Imagery, zooms to the event corridor after metadata loads, and shows the
 historical mapped footprint by default. The Layers section lets users adjust
-study overlays and inspect source-coded Damaged/Destroyed records as candidate
-review points. These points are not field-verified damage: their status labels
-are associated with original geometry type and may be biased. The Weather
-section includes Open-Meteo historical rainfall context for the event window;
-it does not attribute or predict flooding. Analytics is split into linked
+study overlays. The source-coded observed-status point inventory is retained
+for research audit but is not shown as candidate review locations because its
+status labels are strongly associated with original geometry type and are not
+field-verified damage. The Weather section includes Open-Meteo historical
+rainfall context for the event window; it does not attribute or predict
+flooding. Analytics is split into linked
 Overview, Exposure by Reach, Model Validation and Spatial Pattern views.
 
 The historical model map is **not** a forecast, hydraulic inundation/depth result or substitute for the R-based coverage-aware reach analysis.

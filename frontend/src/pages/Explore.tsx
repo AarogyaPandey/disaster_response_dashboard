@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Check, ChevronLeft, ChevronRight, CloudSun, Database, Droplets, MapPin, Mountain,
   Layers3, Pause, Play, RefreshCw, X } from 'lucide-react';
 import MapView, { type Basemap, type WeatherOverlay, type NationalBoundaries } from '../components/MapView';
-import type { CandidateReviewPointProperties, MapIdentifySelection } from '../components/MapView';
+import type { MapIdentifySelection } from '../components/MapView';
 import MapPanelRail, { type MapPanelSection } from '../components/map/MapPanelRail';
 import MapInspector from '../components/map/MapInspector';
 import RainfallTimeline from '../components/map/RainfallTimeline';
@@ -91,12 +91,6 @@ export default function Explore() {
   const [region, setRegion] = useState<AdminRegion | null>(null);
   const [adminError, setAdminError] = useState('');
   const [adminLoading, setAdminLoading] = useState(false);
-  const [candidateReviewPoints, setCandidateReviewPoints] = useState<GeoJSON.FeatureCollection<
-    GeoJSON.Point,
-    CandidateReviewPointProperties
-  > | null>(null);
-  const [showCandidateReviewPoints, setShowCandidateReviewPoints] = useState(false);
-  const [candidatePointsError, setCandidatePointsError] = useState('');
   const [identifiedFeature, setIdentifiedFeature] = useState<MapIdentifySelection | null>(null);
   const selected = useMemo(() => getActiveRegion(filters), [filters]);
 
@@ -123,29 +117,6 @@ export default function Explore() {
       })
       .then(data => { if(!controller.signal.aborted) setBoundaries(data); })
       .catch(() => { /* Standalone map remains usable if boundary service fails */ });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/exposure/layers/observed-status', { signal: controller.signal })
-      .then(async response => {
-        if (!response.ok) throw new Error(`Status-point request failed (${response.status})`);
-        return await response.json() as GeoJSON.FeatureCollection<
-          GeoJSON.Point,
-          CandidateReviewPointProperties
-        >;
-      })
-      .then(data => {
-        if (!controller.signal.aborted) setCandidateReviewPoints(data);
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) {
-          setCandidatePointsError(
-            cause instanceof Error ? cause.message : 'Candidate review points are unavailable.',
-          );
-        }
-      });
     return () => controller.abort();
   }, []);
 
@@ -309,8 +280,6 @@ export default function Explore() {
   return <section className="fs-map-page fs-map-page--workspace fs-map-page--national" aria-label="Nepal event and weather map">
     <MapView onReady={setMap} fullBleed basemap={basemap} layers={layers} weatherOverlay={overlay}
       nationalBoundaries={boundaries} adminRegion={region} floodDisplay={floodDisplay}
-      candidateReviewPoints={candidateReviewPoints}
-      showCandidateReviewPoints={showCandidateReviewPoints}
       onIdentify={setIdentifiedFeature}
       measureRequest={measureRequest}
       onOpenBasemaps={() => setBasemapOpen(value => !value)}
@@ -453,7 +422,7 @@ export default function Explore() {
             </Link>
             <button type="button" className="fs-flood-analytics-link"
               onClick={() => selectPanel('layers')}>
-              Adjust map layers and candidate review points
+              Adjust map layers
             </button>
             {floodEvent && <>
               {showFloodModel && <>
@@ -558,11 +527,14 @@ export default function Explore() {
                     </span>)}
                 </div>
               ) : (
-                <div className="fs-flood-raster-legend">
+                <div
+                  className="fs-flood-raster-legend"
+                  title="Colors use a 2nd–98th percentile stretch to make terrain variation easier to see; values outside that range use the end colors."
+                  aria-label="Raster color scale. The displayed stretch uses the 2nd to 98th percentile; values outside the range use the end colors."
+                >
                   <i style={{ background: `linear-gradient(90deg,${activePredictor.palette.join(',')})` }} />
                   <span>{activePredictor.min?.toLocaleString(undefined, { maximumFractionDigits: 2 })} {activePredictor.units}</span>
                   <span>{activePredictor.max?.toLocaleString(undefined, { maximumFractionDigits: 2 })} {activePredictor.units}</span>
-                  <small>Display range · 2nd–98th percentile</small>
                 </div>
               )}
               <small className="fs-flood-predictor-note">
@@ -570,25 +542,6 @@ export default function Explore() {
               </small>
             </>}
           </div>
-          <div className="fs-flood-section-label">Observed</div>
-          <label className="map-candidate-toggle">
-            <span>
-              <strong>Candidate review points</strong>
-              <small>Source-coded Damaged / Destroyed records only</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={showCandidateReviewPoints}
-              disabled={!candidateReviewPoints}
-              aria-label="Show candidate review points"
-              onChange={event => setShowCandidateReviewPoints(event.target.checked)}
-            />
-          </label>
-          {candidatePointsError && <p className="map-panel-error" role="alert">{candidatePointsError}</p>}
-          <p className="map-source-caveat">
-            These are candidate locations, not field-verified damage. Source
-            labels are associated with original geometry type and may be biased.
-          </p>
           <div className="fs-flood-section-label">Exposure</div>
           <ExposurePanel map={map} model={showFloodModel} suppressPopup/>
           <div className="fs-flood-section-label">Context</div>

@@ -426,89 +426,97 @@ export default function DownstreamTerrainPreview({
 
   return (
     <div className="ex-terrain-preview">
-      <div
-        ref={host}
-        className="ex-terrain-canvas"
-        role="img"
-        aria-label="Interactive three-dimensional terrain strip with the mapped river centerline highlighted"
-      />
-      {renderError && <p role="alert">{renderError}</p>}
-      <p className="ex-terrain-caption">
-        {profile.resolution_m} m DEM terrain from {profile.source};{" "}
-        a {profile.terrain_half_width_m * 2} m-wide strip has{" "}
-        {profile.surface_coverage_pct}% valid samples. Vertical relief is
-        exaggerated {VERTICAL_EXAGGERATION}×; valley width is not to scale.
-        Drag to rotate; scroll to zoom.
-      </p>
-      <div className="ex-terrain-legend" aria-label="Terrain elevation color ramp">
-        <span>Lower terrain</span>
-        <i />
-        <span>Higher terrain</span>
-      </div>
-      <div className="ex-terrain-stats">
-        <div>
-          <span>DOWNSTREAM POSITION</span>
-          <strong>{fmt(activePoint.distance_km, 1)} km</strong>
-        </div>
-        <div>
-          <span>TERRAIN ELEVATION</span>
-          <strong>
-            {activePoint.elevation_m == null
-              ? "Unavailable"
-              : `${fmt(activePoint.elevation_m, 0)} m`}
-          </strong>
-        </div>
-        <div>
-          <span>ROUTE LENGTH</span>
-          <strong>{fmt(profile.route_length_km, 2)} km</strong>
-        </div>
-      </div>
-      <p className="ex-terrain-context">
-        The amber marker moves together on the map, terrain and profile. Its
-        downhill path reflects river elevation change, not simulated floodwater.
-      </p>
-      <div className="ex-terrain-controls">
-        <button
-          className="button secondary"
-          onClick={() => {
-            if (index >= profile.points.length - 1) setIndex(0);
-            setPlaying(!playing);
-          }}
-        >
-          {playing ? <Pause size={15} /> : <Play size={15} />}
-          {playing ? "Pause path" : "Play downstream path"}
-        </button>
-        <button
-          className="button secondary"
-          onClick={() => {
-            setPlaying(false);
-            setIndex(0);
-          }}
-          aria-label="Reset downstream position"
-        >
-          <RotateCcw size={15} />
-          Reset
-        </button>
-        <label htmlFor="terrain-position">
-          Route position
-          <input
-            id="terrain-position"
-            type="range"
-            min="0"
-            max={profile.points.length - 1}
-            value={index}
-            aria-label="Route position along the mapped river"
-            aria-valuetext={`${fmt(activePoint.distance_km, 1)} km downstream; ${
-              activePoint.elevation_m == null
-                ? "elevation unavailable"
-                : `${fmt(activePoint.elevation_m, 0)} metres elevation`
-            }`}
-            onChange={(event) => {
-              setPlaying(false);
-              setIndex(Number(event.target.value));
-            }}
+      <div className="ex-terrain-layout">
+        <div className="ex-terrain-visual">
+          <div
+            ref={host}
+            className="ex-terrain-canvas"
+            role="img"
+            aria-label="Interactive three-dimensional terrain strip with the mapped river centerline highlighted"
           />
-        </label>
+          {renderError && <p role="alert">{renderError}</p>}
+          <div className="ex-terrain-legend" aria-label="Terrain elevation color ramp">
+            <span>Lower terrain</span>
+            <i />
+            <span>Higher terrain</span>
+          </div>
+          <p className="ex-terrain-caption">
+            {profile.resolution_m} m DEM from {profile.source}; the terrain strip
+            is {profile.terrain_half_width_m * 2} m wide. Vertical relief is
+            exaggerated {VERTICAL_EXAGGERATION}×; valley width is not to scale.
+            Drag to rotate and scroll to zoom.
+          </p>
+        </div>
+        <aside className="ex-terrain-control-panel">
+          <p className="ex-terrain-context">
+            The marker follows the river centerline and moves on the map and
+            elevation profile. It shows terrain elevation—not simulated water
+            depth, speed, or flood flow.
+          </p>
+          <div className="ex-terrain-stats">
+            <div>
+              <span>DOWNSTREAM POSITION</span>
+              <strong>{fmt(activePoint.distance_km, 1)} km</strong>
+            </div>
+            <div>
+              <span>TERRAIN ELEVATION</span>
+              <strong>
+                {activePoint.elevation_m == null
+                  ? "Unavailable"
+                  : `${fmt(activePoint.elevation_m, 0)} m`}
+              </strong>
+            </div>
+            <div>
+              <span>ROUTE LENGTH</span>
+              <strong>{fmt(profile.route_length_km, 2)} km</strong>
+            </div>
+          </div>
+          <div className="ex-terrain-controls">
+            <div className="ex-terrain-actions">
+              <button
+                className="button secondary"
+                onClick={() => {
+                  if (index >= profile.points.length - 1) setIndex(0);
+                  setPlaying(!playing);
+                }}
+              >
+                {playing ? <Pause size={15} /> : <Play size={15} />}
+                {playing ? "Pause path" : "Play downstream path"}
+              </button>
+              <button
+                className="button secondary"
+                onClick={() => {
+                  setPlaying(false);
+                  setIndex(0);
+                }}
+                aria-label="Reset downstream position"
+              >
+                <RotateCcw size={15} />
+                Reset
+              </button>
+            </div>
+            <label htmlFor="terrain-position">
+              Route position
+              <input
+                id="terrain-position"
+                type="range"
+                min="0"
+                max={profile.points.length - 1}
+                value={index}
+                aria-label="Route position along the mapped river"
+                aria-valuetext={`${fmt(activePoint.distance_km, 1)} km downstream; ${
+                  activePoint.elevation_m == null
+                    ? "elevation unavailable"
+                    : `${fmt(activePoint.elevation_m, 0)} metres elevation`
+                }`}
+                onChange={(event) => {
+                  setPlaying(false);
+                  setIndex(Number(event.target.value));
+                }}
+              />
+            </label>
+          </div>
+        </aside>
       </div>
       <div className="ex-terrain-profile-labels">
         <span>DEM elevation above sea level (m)</span>

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { BarChart3, Building2, Map, Route } from "lucide-react";
+import { BarChart3, Building2, Download, Map, Route } from "lucide-react";
 import { Link } from "react-router-dom";
 import { fetchFloodEvent } from "../../lib/flood";
 import { Metric, Notice, SectionHead } from "../../components/UI";
 import { fmt } from "../../lib/api";
+import { downloadCsv } from "../../lib/csv";
 import { coverageSensitivity } from "../../lib/exposure";
 import { useAnalytics, useReachSummaries } from "../Analytics";
 
@@ -124,37 +125,79 @@ export default function Overview() {
         </div>
       </section>
       <section className="panel analytics-sensitivity">
-        <SectionHead
-          title="Coverage sensitivity"
-          subtitle="Reach ranks use assessed reaches at each minimum coverage threshold. Spearman rho compares rank order with the 50% set."
-        />
+        <div className="analytics-chart-heading">
+          <SectionHead
+            title="Does the top reach change when we require better coverage?"
+            subtitle="This compares which reach ranks highest when we include only reaches with at least 50%, 75%, or 90% of their area assessed."
+          />
+          <button
+            type="button"
+            className="button secondary analytics-download-button"
+            onClick={() => downloadCsv(
+              "coverage_sensitivity.csv",
+              sensitivity.map((item) => ({
+                "Minimum assessment coverage (%)": item.threshold,
+                "Reaches included": item.reachCount,
+                "Top reach by building exposure rate": item.topByShare ?? "Unavailable",
+                "Top reach by exposed building count": item.topByCount ?? "Unavailable",
+                "Exposure-rate rank agreement vs 50%": item.shareAgreement,
+                "Building-count rank agreement vs 50%": item.countAgreement,
+              })),
+            )}
+          >
+            <Download size={15} /> Download table CSV
+          </button>
+        </div>
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
-                <th>Minimum coverage</th>
-                <th>Reaches</th>
-                <th>Top by building share</th>
-                <th>Top by building count</th>
-                <th>Rank agreement vs 50%</th>
+                <th>Minimum area assessed</th>
+                <th>Reaches included</th>
+                <th>Highest building exposure rate</th>
+                <th>Most exposed buildings</th>
+                <th>Ranking compared with 50% coverage</th>
               </tr>
             </thead>
             <tbody>
-              {sensitivity.map((item) => (
-                <tr key={item.threshold}>
-                  <td>{item.threshold}%</td>
-                  <td>{item.reachCount}</td>
-                  <td>{item.topByShare ?? "Unavailable"}{item.shareTopChanged ? " · changed" : ""}</td>
-                  <td>{item.topByCount ?? "Unavailable"}{item.countTopChanged ? " · changed" : ""}</td>
-                  <td>
-                    Share {item.shareAgreement == null ? "n/a" : fmt(item.shareAgreement, 2)}
-                    {" · "}Count {item.countAgreement == null ? "n/a" : fmt(item.countAgreement, 2)}
-                  </td>
-                </tr>
-              ))}
+              {sensitivity.map((item) => {
+                const topByShare = rows.find((row) => row.reach_id === item.topByShare);
+                const topByCount = rows.find((row) => row.reach_id === item.topByCount);
+                const agreement = (value: number | null) =>
+                  value == null
+                    ? "Not comparable"
+                    : value === 1
+                      ? "Same order (1.00)"
+                      : `Rank match: ${fmt(value, 2)}`;
+                return (
+                  <tr key={item.threshold}>
+                    <td>{item.threshold}%</td>
+                    <td>{item.reachCount}</td>
+                    <td>
+                      {topByShare
+                        ? `${topByShare.reach_id} · ${fmt(topByShare.building_exposure_pct, 2)}% of assessed buildings`
+                        : "Unavailable"}
+                      {item.shareTopChanged && <small className="analytics-sensitivity-change">Top reach changed</small>}
+                    </td>
+                    <td>
+                      {topByCount
+                        ? `${topByCount.reach_id} · ${fmt(topByCount.buildings_exposed)} buildings`
+                        : "Unavailable"}
+                      {item.countTopChanged && <small className="analytics-sensitivity-change">Top reach changed</small>}
+                    </td>
+                    <td>
+                      <span>Exposure rate: {agreement(item.shareAgreement)}</span>
+                      <span>Building count: {agreement(item.countAgreement)}</span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
+        <p className="analytics-sensitivity-note">
+          Building exposure rate is the percentage of assessed building footprints that overlap mapped impact; building count is the number of overlapping footprints. Rank match compares reaches shared with the 50% group: 1.00 means the same ranking, 0 means no rank relationship, and -1.00 means the reverse ranking. “Not comparable” means too few shared reaches or no rank variation.
+        </p>
       </section>
       <section className="analytics-supporting-metric" aria-label="Supporting model metric">
         <span>Supporting metric · spatial cross-validation PR-AUC</span>
