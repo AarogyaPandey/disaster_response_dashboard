@@ -130,6 +130,65 @@ export type CoverageSensitivity = {
   countTopChanged: boolean;
 };
 
+export type MoranScatterPoint = {
+  reach_id: string;
+  exposure_pct: number;
+  standardizedRate: number;
+  spatialLag: number;
+  localI: number | null;
+  localQ: number | null;
+  cluster: string;
+};
+
+type MoranReach = Pick<
+  Row,
+  "reach_id" | "building_exposure_pct" | "local_i" | "local_q" | "cluster"
+>;
+
+export function moranScatterData(rows: readonly MoranReach[]): MoranScatterPoint[] {
+  const valid = rows.flatMap((row) => {
+    const match = /^R(\d+)$/.exec(row.reach_id);
+    return match && row.building_exposure_pct != null &&
+      Number.isFinite(row.building_exposure_pct)
+      ? [{
+          row,
+          index: Number(match[1]),
+          rate: row.building_exposure_pct,
+        }]
+      : [];
+  });
+  const byIndex = new Map(valid.map((item) => [item.index, item]));
+  const connected = valid.filter((item) =>
+    byIndex.has(item.index - 1) || byIndex.has(item.index + 1),
+  );
+  if (connected.length < 5) return [];
+
+  const mean = connected.reduce((sum, item) => sum + item.rate, 0) / connected.length;
+  const scale = Math.sqrt(
+    connected.reduce((sum, item) => sum + (item.rate - mean) ** 2, 0) /
+      connected.length,
+  );
+  if (!scale) return [];
+
+  const standardized = new Map(
+    connected.map((item) => [item.index, (item.rate - mean) / scale]),
+  );
+  return connected.map((item) => {
+    const neighbors = [standardized.get(item.index - 1), standardized.get(item.index + 1)]
+      .filter((value): value is number => value != null);
+    const standardizedRate = standardized.get(item.index)!;
+    return {
+      reach_id: item.row.reach_id,
+      exposure_pct: item.rate,
+      standardizedRate,
+      spatialLag: neighbors.reduce((sum, value) => sum + value, 0) / neighbors.length,
+      localI: item.row.local_i,
+      localQ: item.row.local_q,
+      cluster: item.row.cluster,
+    };
+  });
+}
+
 type RankedReach = Pick<
   Row,
   "reach_id" | "coverage_pct" | "building_exposure_pct" | "buildings_exposed"

@@ -12,7 +12,7 @@ In a second terminal run `cd frontend` and `npm run dev`. Refresh the browser af
 
 ## Demonstration
 
-1. Open Map → Event for the retrospective study brief. Open Layers to adjust susceptibility opacity, toggle the model or mapped footprint, choose a terrain predictor, and show candidate review points. Gray reaches have no estimate for the selected indicator. Coverage itself can be zero.
+1. Open Map → Event for the retrospective study brief. Open Layers to adjust susceptibility opacity, toggle the model or mapped footprint, and choose a terrain predictor. Gray reaches have no estimate for the selected indicator. Coverage itself can be zero.
 2. Select a reach and Explore 3D buildings. Try the satellite basemap and the mountain toolbar control for DEM-backed 3D terrain. The separate Mountain hillshade (2D) checkbox adds relief texture without raising the map. Zoom 10.5 or closer to reveal building footprints. Heights are a uniform illustrative 7 m; they are not measured building heights.
 3. **Building colors** defaults to modelled susceptibility; switch to mapped flood overlap to compare observed intersections. Susceptibility colors use the 30 m XGBoost class at each footprint’s representative point: Very low, Low, Moderate, High or Very high. Gray means outside the model domain or no raster class—not very low. This is a grid-cell overlay, not a building condition or damage assessment. In overlap mode, coral means mapped impact, blue-green means no mapped overlap and ochre means outside assessment coverage. Muted outlines keep the 3D footprints distinct without a black casing; orange road sections overlap mapped impact.
 4. Open Weather → Rainfall archive to review daily Open-Meteo reanalysis context from 2026-08-20 to 2026-08-28 UTC. It is context only and does not attribute or predict flooding. Open Analytics → Overview, Exposure by Reach, Model Validation or Spatial Pattern. Filter reaches by minimum coverage; this changes the descriptive chart, scatter plot, table and embedded map, but does not recalculate R-based spatial tests. The 17 rows are river reaches; model validation uses five separate spatial folds. Click a chart point or reach ID to open its map.
@@ -21,11 +21,11 @@ In a second terminal run `cd frontend` and `npm run dev`. Refresh the browser af
 
 ## Calculations and limits
 
-The optional candidate review layer contains only Damaged/Destroyed status
-records from the supplied observed-status point inventory. They are source-coded
-locations, not field-verified damage or an unbiased inspection list: status
-labels are strongly associated with `source_geo`. The map inspector exposes
-that provenance caveat alongside each selected point.
+The supplied observed-status point inventory is retained for research audit,
+but is not displayed as candidate review locations. Its source-coded
+Damaged/Destroyed labels are strongly associated with `source_geo` and are not
+field-verified damage or an unbiased inspection list. See
+`docs/PROVIDED_SOURCE_ASSET_AUDIT.md` before using it in analysis.
 
 R measures in WGS 84 / UTM zone 45N. Coverage is assessed corridor area divided by total corridor area. Each reach uses only its intersection with satellite coverage. Buildings count by footprint intersection, including boundary contact. Roads use dissolved clipped line lengths. The corridor card counts each exposed asset ID once. A footprint spanning two reaches can appear in both rows. Missing denominators yield unavailable percentages. Tracks and service roads are included. Bridges, tunnels, small overlaps and mapping gaps require separate review.
 

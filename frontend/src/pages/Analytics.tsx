@@ -3,6 +3,7 @@ import { NavLink, Outlet, useSearchParams, useOutletContext } from "react-router
 import { Printer, Download } from "lucide-react";
 import { Notice, PageHeader } from "../components/UI";
 import { fmt } from "../lib/api";
+import { downloadCsv } from "../lib/csv";
 import { useReport, type Key, type Report, type Row } from "../lib/exposure";
 import type { AnalyticsContext } from "./analytics/types";
 
@@ -53,30 +54,9 @@ export default function Analytics() {
     setMetric,
   };
   const summary = data.summary;
-  const exportCsv = () => {
-    const columns = Array.from(
-      new Set(rows.flatMap((row) => Object.keys(row))),
-    ).filter((column) => !column.startsWith("focus_"));
-    const csv = [
-      columns.join(","),
-      ...rows.map((row) =>
-        columns
-          .map((column) => {
-            const value = row[column as keyof Row];
-            return value == null ? "" : JSON.stringify(value);
-          })
-          .join(","),
-      ),
-    ].join("\n");
-    const url = URL.createObjectURL(
-      new Blob([csv], { type: "text/csv;charset=utf-8" }),
-    );
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "reach_statistics.csv";
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  const allDataColumns = Array.from(
+    new Set(rows.flatMap((row) => Object.keys(row))),
+  ).filter((column) => !column.startsWith("focus_"));
 
   return (
     <div className="analytics-workspace">
@@ -85,27 +65,13 @@ export default function Analytics() {
         title="Flood exposure along the river"
         subtitle="Explore mapped exposure, model validation, and spatial patterns. Exposure means mapped overlap, not confirmed damage."
         action={
-          <div className="analytics-actions">
-            <button type="button" className="button secondary" onClick={exportCsv}>
-              <Download size={15} /> Export CSV
-            </button>
-            <a className="button secondary" href="/api/exposure/export/geojson" download>
-              <Download size={15} /> Export GeoJSON
-            </a>
-            <a className="button secondary" href="/api/exposure/export/data_dictionary" download>
-              <Download size={15} /> Data dictionary
-            </a>
-            <a className="button secondary" href="/api/exposure/export/provenance" download>
-              <Download size={15} /> Provenance
-            </a>
-            <button
-              type="button"
-              className="button secondary"
-              onClick={() => window.print()}
-            >
-              <Printer size={15} /> Print
-            </button>
-          </div>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => window.print()}
+          >
+            <Printer size={15} /> Print
+          </button>
         }
       />
       <section className="analytics-command" aria-label="Analytics controls">
@@ -137,6 +103,28 @@ export default function Analytics() {
         UNOSAT satellite interpretation · 2026-08-26 to 2026-08-27 UTC.
         Infrastructure © OpenStreetMap contributors, ODbL 1.0 · 2026-08-25 UTC Nepal snapshot.
       </footer>
+      <details className="analytics-full-downloads">
+        <summary>Full-corridor data downloads</summary>
+        <p>These exports cover the full study corridor, not just the chart currently displayed.</p>
+        <div className="analytics-actions">
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => downloadCsv("reach_statistics.csv", rows, allDataColumns)}
+          >
+            <Download size={15} /> All reach statistics CSV
+          </button>
+          <a className="button secondary" href="/api/exposure/export/geojson" download>
+            <Download size={15} /> Full GeoJSON
+          </a>
+          <a className="button secondary" href="/api/exposure/export/data_dictionary" download>
+            <Download size={15} /> Data dictionary
+          </a>
+          <a className="button secondary" href="/api/exposure/export/provenance" download>
+            <Download size={15} /> Provenance
+          </a>
+        </div>
+      </details>
     </div>
   );
 }

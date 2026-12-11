@@ -7,7 +7,6 @@ import maplibregl, {
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Navigation2 } from 'lucide-react';
 import MapTools from './map/MapTools';
-import useCandidateReviewLayer from './map/useCandidateReviewLayer';
 import { weatherLegend, type WeatherVariable, type WeatherView } from '../lib/nepal-weather';
 import { useWorkspace, type SavedLayer } from '../context/WorkspaceContext';
 import type { AdminRegion } from '../lib/admin';
@@ -25,13 +24,6 @@ export type WeatherOverlay = {
 export type NationalBoundaries = {
   provinces: GeoJSON.FeatureCollection;
   national: GeoJSON.FeatureCollection;
-};
-export type CandidateReviewPointProperties = {
-  id?: string;
-  status: "Damaged" | "Destroyed";
-  source_geo?: string;
-  suscepti_1?: string;
-  [key: string]: unknown;
 };
 export type MapIdentifySelection = {
   layer: string;
@@ -133,11 +125,6 @@ type Props = {
   nationalBoundaries?: NationalBoundaries | null;
   adminRegion?: AdminRegion | null;
   floodDisplay?: FloodDisplay | null;
-  candidateReviewPoints?: GeoJSON.FeatureCollection<
-    GeoJSON.Point,
-    CandidateReviewPointProperties
-  > | null;
-  showCandidateReviewPoints?: boolean;
   onIdentify?: (selection: MapIdentifySelection) => void;
   onOpenBasemaps?: () => void;
   onOpenWeather?: () => void;
@@ -148,7 +135,7 @@ type Props = {
 export default function MapView({
   onReady, height = 440, fullBleed = false, basemap = 'osm', layers = [], weatherOverlay = null,
   adminRegion = null, nationalBoundaries = null, floodDisplay = null,
-  candidateReviewPoints = null, showCandidateReviewPoints = false, onIdentify,
+  onIdentify,
   onOpenBasemaps, onOpenWeather, onMeasureStart, measureRequest = 0
 }: Props) {
   const { theme } = useWorkspace();
@@ -206,7 +193,6 @@ export default function MapView({
   nationalRef.current = nationalBoundaries;
   baseRef.current = { theme, basemap };
   darkRef.current = theme === 'dark';
-  useCandidateReviewLayer(mapInstance, candidateReviewPoints, showCandidateReviewPoints);
 
   /** A fixed MapLibre style keeps weather, uploads and boundaries mounted. */
   const syncBase = () => {
@@ -628,19 +614,6 @@ export default function MapView({
           setPoints(previous => [...previous, [event.lngLat.lng, event.lngLat.lat]]);
         }
         return;
-      }
-      if (instance.getLayer("fs-candidate-review-points")) {
-        const point = instance.queryRenderedFeatures(event.point, {
-          layers: ["fs-candidate-review-points"],
-        })[0];
-        if (point) {
-          identifyRef.current?.({
-            layer: "Candidate review location",
-            coordinates: [event.lngLat.lng, event.lngLat.lat],
-            properties: point.properties ?? {},
-          });
-          return;
-        }
       }
       const interactive = ['ex-buildings','ex-blocks','ex-roads','ex-exposedRoads','ex-reaches'].filter(id=>instance.getLayer(id));
       const selectedAsset = interactive.length

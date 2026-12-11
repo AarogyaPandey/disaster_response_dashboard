@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { Download } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -18,6 +19,7 @@ import ReachSourcesPanel from "../../components/ReachSourcesPanel";
 import ReachWeatherPanel from "../../components/ReachWeatherPanel";
 import { Notice, SectionHead } from "../../components/UI";
 import { fmt } from "../../lib/api";
+import { downloadCsv } from "../../lib/csv";
 import { indicators, ramp, value } from "../../lib/exposure";
 import { useAnalytics } from "../Analytics";
 
@@ -89,10 +91,39 @@ export default function ExposureByReach() {
       </section>
 
       <section className="panel analytics-chart-card">
-        <SectionHead
-          title="Exposure by reach"
-          subtitle="Select a bar to synchronize the map, details, terrain position, and table."
-        />
+        <div className="analytics-chart-heading">
+          <SectionHead
+            title="Exposure by reach"
+            subtitle="Select a bar to synchronize the map, details, terrain position, and table."
+          />
+          <button
+            type="button"
+            className="button secondary analytics-download-button"
+            disabled={!chartRows.length}
+            onClick={() => downloadCsv(
+              `exposure_by_reach_${metric}.csv`,
+              chartRows.map((row) => ({
+                Reach: row.reach_id,
+                Indicator: label,
+                Value: row[metric],
+                Unit: unit,
+                "Assessment coverage (%)": row.coverage_pct,
+                "95% confidence interval lower (%)": metric === "building_exposure_pct"
+                  ? row.building_exposure_ci_lower_pct
+                  : metric === "road_asset_exposure_pct"
+                    ? row.road_asset_exposure_ci_lower_pct
+                    : null,
+                "95% confidence interval upper (%)": metric === "building_exposure_pct"
+                  ? row.building_exposure_ci_upper_pct
+                  : metric === "road_asset_exposure_pct"
+                    ? row.road_asset_exposure_ci_upper_pct
+                    : null,
+              })),
+            )}
+          >
+            <Download size={15} /> Download chart CSV
+          </button>
+        </div>
         <label className="analytics-select">
           Indicator
           <select
@@ -268,7 +299,7 @@ export default function ExposureByReach() {
       <section className="panel analytics-terrain">
         <SectionHead
           title="Downstream terrain path"
-          subtitle="Terrain elevation is sampled from the DEM along and beside the mapped channel. It does not simulate water depth or velocity."
+          subtitle="Explore how elevation changes along the river. Play or drag the marker to move downstream; it stays synchronized with the map and elevation profile. This is terrain context, not simulated floodwater."
         />
         <button
           type="button"
@@ -287,8 +318,8 @@ export default function ExposureByReach() {
         {selected && (
           <p>Terrain marker follows {selected.reach_id} at approximately {fmt(channelDistance, 2)} km along the mapped channel.</p>
         )}
-        <Link to={`/?flood=1&reach=${encodeURIComponent(selectedReach)}`}>
-          Open selected reach on the Map →
+        <Link to={`/analytics/exposure${selectedReach ? `?reach=${encodeURIComponent(selectedReach)}` : ""}`}>
+          Open selected reach in the exposure map →
         </Link>
       </section>
 

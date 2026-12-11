@@ -49,8 +49,18 @@ const buildingOverlapColor: Expr = [
   "#9ba9ad",
 ];
 const buildingSusceptibilityColor: Expr = [
-  "coalesce",
-  ["get", "susceptibility_color"],
+  "match",
+  ["get", "susceptibility_class"],
+  1,
+  "#4b94bd",
+  2,
+  "#5eaa99",
+  3,
+  "#ebc35e",
+  4,
+  "#dd8b4f",
+  5,
+  "#b65356",
   "#87979f",
 ];
 const ASSET_DETAIL_ZOOM = 10.5;
@@ -122,6 +132,7 @@ export default function ExposurePanel({
   const [susceptibilityClasses, setSusceptibilityClasses] =
     useState<FloodClass[]>([]);
   const [susceptibilityError, setSusceptibilityError] = useState("");
+  const [styleRevision, setStyleRevision] = useState(0);
   const [on, set] = useState({
     reaches: true,
     coverage: true,
@@ -156,6 +167,14 @@ export default function ExposurePanel({
       });
     return () => controller.abort();
   }, []);
+  useEffect(() => {
+    if (!map) return;
+    const handleStyleLoad = () => setStyleRevision((revision) => revision + 1);
+    map.on("style.load", handleStyleLoad);
+    return () => {
+      map.off("style.load", handleStyleLoad);
+    };
+  }, [map]);
   const visibleMap = useMemo(() => {
     if (!data) return undefined;
     const features = data.map.features.filter(
@@ -206,26 +225,32 @@ export default function ExposurePanel({
     if (!map || !data) return;
     const ids: string[] = [];
     const add = (layer: ml.LayerSpecification) => {
-      map.addLayer(layer);
+      if (!map.getLayer(layer.id)) map.addLayer(layer);
       ids.push(layer.id);
     };
     const sources = Object.keys(overlays);
-    for (const k of sources)
-      map.addSource("ex-" + k, {
-        type: "geojson",
-        data: k === "reaches"
-          ? visibleMap ?? data.map
-          : k === "buildings" && buildingColorMode === "susceptibility"
-            ? "/api/exposure/layers/building-susceptibility"
-            : "/api/exposure/layers/" + k,
-        attribution: ["buildings", "roads", "exposedRoads"].includes(k)
-          ? credit
-          : ["impact", "coverage"].includes(k)
-            ? "© UNITAR / UNOSAT"
-            : "",
-        tolerance: k === "buildings" ? 0.1 : 0.35,
-        ...(k === "reaches" ? { promoteId: "reach_id" } : {}),
-      });
+    for (const k of sources) {
+      const sourceId = "ex-" + k;
+      const sourceData = k === "reaches"
+        ? visibleMap ?? data.map
+        : k === "buildings" && buildingColorMode === "susceptibility"
+          ? "/api/exposure/layers/building-susceptibility"
+          : "/api/exposure/layers/" + k;
+      const existing = map.getSource(sourceId) as GeoJSONSource | undefined;
+      if (existing) existing.setData(sourceData);
+      else
+        map.addSource(sourceId, {
+          type: "geojson",
+          data: sourceData,
+          attribution: ["buildings", "roads", "exposedRoads"].includes(k)
+            ? credit
+            : ["impact", "coverage"].includes(k)
+              ? "© UNITAR / UNOSAT"
+              : "",
+          tolerance: k === "buildings" ? 0.1 : 0.35,
+          ...(k === "reaches" ? { promoteId: "reach_id" } : {}),
+        });
+    }
     buildingSourceState.current = { map, mode: buildingColorMode };
     add({
       id: "ex-reaches",
@@ -381,7 +406,7 @@ export default function ExposurePanel({
       });
       if (map.getSource("ex-relief")) map.removeSource("ex-relief");
     };
-  }, [map, data]);
+  }, [map, data, styleRevision]);
   useEffect(() => {
     if (!map || !data) return;
     const current = buildingSourceState.current;
@@ -394,7 +419,7 @@ export default function ExposurePanel({
         : "/api/exposure/layers/buildings",
     );
     buildingSourceState.current = { map, mode: buildingColorMode };
-  }, [map, data, buildingColorMode]);
+  }, [map, data, buildingColorMode, styleRevision]);
   useEffect(() => {
     if (!map || !visibleMap) return;
     const source = map.getSource("ex-reaches") as GeoJSONSource | undefined;
@@ -416,9 +441,9 @@ export default function ExposurePanel({
       select("");
     else
       focus(selected, three && !!selected);
-  }, [map, visibleMap, selected, three]);
+  }, [map, visibleMap, selected, three, styleRevision]);
   useEffect(() => {
-    if (!map?.getLayer("ex-reaches")) return;
+    if (!map) return;
     const expr =
       metric === "cluster"
         ? ([
@@ -440,16 +465,21 @@ export default function ExposurePanel({
                 ] as Expr)
               : ramp[2],
           ];
-    map.setPaintProperty("ex-reaches", "fill-color", expr as unknown as Expr);
-    map.setFilter("ex-selected", ["==", ["get", "reach_id"], selected]);
+    if (map.getLayer("ex-reaches"))
+      map.setPaintProperty("ex-reaches", "fill-color", expr as unknown as Expr);
+    if (map.getLayer("ex-selected"))
+      map.setFilter("ex-selected", ["==", ["get", "reach_id"], selected]);
     for (const [k, v] of Object.entries({
       ...on,
       outline: on.reaches,
       selected: on.reaches,
       buildings: on.buildings && !three,
       blocks: on.buildings && three,
-    }))
-      map.setLayoutProperty("ex-" + k, "visibility", v ? "visible" : "none");
+    })) {
+      const id = "ex-" + k;
+      if (map.getLayer(id))
+        map.setLayoutProperty(id, "visibility", v ? "visible" : "none");
+    }
     for (const id of ["ex-building-casing", "ex-building-outline", "ex-roads-casing"])
       if (map.getLayer(id)) {
         const buildingStroke = id !== "ex-roads-casing";
@@ -472,7 +502,19 @@ export default function ExposurePanel({
       map.setPaintProperty("ex-buildings", "fill-color", buildingColor);
     if (map.getLayer("ex-blocks"))
       map.setPaintProperty("ex-blocks", "fill-extrusion-color", buildingColor);
-  }, [map, data, on, metric, selected, three, lo, hi, buildingColorMode]);
+  }, [
+    map,
+    data,
+    on,
+    metric,
+    selected,
+    three,
+    lo,
+    hi,
+    buildingColorMode,
+    buildingSusceptibilityColor,
+    styleRevision,
+  ]);
   useEffect(() => {
     if (!map || !data) return;
     if (terrain && !map.getSource("ex-relief"))
@@ -493,7 +535,7 @@ export default function ExposurePanel({
           source: "ex-relief",
           paint: { "raster-opacity": 0.38, "raster-fade-duration": 0 },
         },
-        "ex-reaches",
+        "ex-outline",
       );
     if (map.getLayer("ex-shade"))
       map.setLayoutProperty(
@@ -501,7 +543,7 @@ export default function ExposurePanel({
         "visibility",
         terrain ? "visible" : "none",
       );
-  }, [map, data, terrain]);
+  }, [map, data, terrain, styleRevision]);
   useEffect(() => {
     if (!map || !data || model) return;
     const click = (e: ml.MapMouseEvent) => {
@@ -749,7 +791,10 @@ export default function ExposurePanel({
             <input
               type="checkbox"
               checked={on[k]}
-              onChange={() => set({ ...on, [k]: !on[k] })}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                set((previous) => ({ ...previous, [k]: checked }));
+              }}
             />
           </label>
         );
@@ -792,18 +837,13 @@ export default function ExposurePanel({
         <input
           type="checkbox"
           checked={terrain}
-          onChange={() => relief(!terrain)}
+          onChange={(event) => relief(event.currentTarget.checked)}
         />
       </label>
-      <small>
-        Hillshade adds surface texture but does not raise the map. Use the
-        mountain toolbar control for 3D terrain. Statistics use only each
-        reach’s satellite-assessed area; outside coverage is not assumed
-        unaffected. Building and road overlaps indicate potential exposure,
-        not verified damage. Building heights are illustrative (7 m).
-      </small>
       {warning && <small role="alert">{warning}</small>}
-      <Link to="/analytics">Compare reaches and spatial patterns →</Link>
+      <Link to={`/analytics/exposure${selectedReach ? `?reach=${encodeURIComponent(selectedReach)}` : ""}`}>
+        Open selected reach in the exposure map →
+      </Link>
     </section>
   );
 }

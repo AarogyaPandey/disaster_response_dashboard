@@ -2,10 +2,6 @@ import { X } from "lucide-react";
 import type { MapIdentifySelection } from "../MapView";
 
 const fieldLabels: Record<string, string> = {
-  id: "Source record",
-  status: "Source-coded status",
-  source_geo: "Original geometry type",
-  suscepti_1: "Source susceptibility class",
   label: "Modelled class",
   probability_band: "Model probability band",
   time: "Timestamp (UTC)",
@@ -35,7 +31,6 @@ export default function MapInspector({
   const properties = Object.entries(selection.properties)
     .filter(([key, value]) => key !== "suscepti_2" && key !== "geometry" && display(value))
     .slice(0, 8);
-  const candidate = selection.layer === "Candidate review location";
   const [longitude, latitude] = selection.coordinates;
   const latitudeHemisphere = latitude < 0 ? "S" : "N";
   const longitudeHemisphere = longitude < 0 ? "W" : "E";
@@ -66,13 +61,7 @@ export default function MapInspector({
           ))}
         </dl>
       )}
-      {candidate ? (
-        <p className="map-inspector-caveat">
-          Candidate review location from source-coded status data. This is not
-          field-verified damage; source labels are associated with original
-          geometry type and may be biased.
-        </p>
-      ) : selection.properties.message ? (
+      {selection.properties.message ? (
         <p>{String(selection.properties.message)}</p>
       ) : null}
     </aside>

@@ -336,8 +336,8 @@
   border: 1px solid #e4ebed;
 }
 .ex-analytics-map-controls {
-  max-height: 545px;
-  overflow-y: auto;
+  min-height: 0;
+  overflow: visible;
 }
 .ex-analytics-map-controls .ex-panel {
   margin-bottom: 0;
@@ -367,6 +367,27 @@
 .ex-terrain-preview {
   display: grid;
   gap: 13px;
+}
+.ex-terrain-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.8fr);
+  align-items: start;
+  gap: 16px;
+}
+.ex-terrain-visual {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+}
+.ex-terrain-control-panel {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #e4ebed;
+  border-radius: 10px;
+  background: #fbfcfc;
 }
 .ex-terrain-canvas {
   height: 410px;
@@ -399,7 +420,7 @@
   border-radius: 0 6px 6px 0;
   background: #f8f6ef;
   color: #38535d;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.55;
 }
 .ex-terrain-legend {
@@ -444,19 +465,20 @@
   min-width: 0;
 }
 .ex-terrain-controls {
-  justify-content: flex-start;
-  padding: 10px 0;
+  display: grid;
+  gap: 11px;
+  padding: 0;
   border-top: 1px solid #e4ebed;
-  border-bottom: 1px solid #e4ebed;
+  padding-top: 11px;
 }
+.ex-terrain-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ex-terrain-controls .button {
   padding: 9px 12px;
 }
 .ex-terrain-controls label {
   display: grid;
-  grid-template-columns: auto minmax(160px, 360px);
-  align-items: center;
-  gap: 10px;
+  grid-template-columns: 1fr;
+  gap: 8px;
   color: #647f89;
   font-size: 11px;
 }
@@ -486,9 +508,10 @@
   .ex-analytics-map-grid {
     grid-template-columns: 1fr;
   }
-  .ex-analytics-map-controls {
-    max-height: none;
-  }
+  .ex-terrain-layout { grid-template-columns: 1fr; }
+  .ex-terrain-control-panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .ex-terrain-context { grid-column: 1 / -1; }
+  .ex-terrain-controls { border-top: 0; padding-top: 0; }
 }
 @media (max-width: 680px) {
   .ex-coverage-filter {
@@ -507,6 +530,8 @@
     width: 100%;
     grid-template-columns: 1fr;
   }
+  .ex-terrain-control-panel { grid-template-columns: 1fr; }
+  .ex-terrain-context { grid-column: auto; }
   .ex-terrain-profile-labels,
   .ex-terrain-endpoints {
     align-items: flex-start;

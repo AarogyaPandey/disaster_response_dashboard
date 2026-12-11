@@ -1,60 +1,197 @@
 import { Link } from "react-router-dom";
+import {
+  CartesianGrid,
+  Cell,
+  ReferenceLine,
+  ResponsiveContainer,
+  Scatter,
+  ScatterChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { Notice, SectionHead } from "../../components/UI";
 import { fmt } from "../../lib/api";
+import { moranScatterData, type MoranScatterPoint } from "../../lib/exposure";
 import { useAnalytics } from "../Analytics";
+
+const clusterColors: Record<string, string> = {
+  "High–high": "#b9514d",
+  "Low–low": "#398674",
+  "High–low": "#c1842d",
+  "Low–high": "#5077a5",
+};
+
+function pointColor(point: MoranScatterPoint) {
+  return point.localQ != null && point.localQ <= 0.05
+    ? clusterColors[point.cluster] ?? "#667784"
+    : "#9ba9ad";
+}
 
 export default function SpatialPattern() {
   const { report, rows } = useAnalytics();
   const global = report.summary.global;
+  const scatterData = moranScatterData(rows);
   const localRows = [...rows]
     .filter((row) => row.local_i != null)
-    .sort((a, b) => (a.local_q ?? Infinity) - (b.local_q ?? Infinity));
+    .sort((a, b) => (a.reach_id < b.reach_id ? -1 : 1));
   const adjusted = localRows.filter((row) => row.local_q != null && row.local_q <= 0.05);
+  const extent = Math.max(
+    1,
+    ...scatterData.flatMap((point) => [
+      Math.abs(point.standardizedRate),
+      Math.abs(point.spatialLag),
+    ]),
+  ) * 1.12;
+  const globalIsSignificant = global.p != null && global.p <= 0.05;
+  const globalSummary = global.statistic == null
+    ? "There are not enough eligible reaches to calculate a global pattern."
+    : globalIsSignificant
+      ? `${global.statistic > 0
+        ? "Similar building-overlap rates tend to occur on neighboring reaches."
+        : "Different building-overlap rates tend to occur on neighboring reaches."} The permutation test indicates this pattern is unlikely under random reassignment.`
+      : `No clear overall clustering was detected (Moran’s I ${fmt(global.statistic, 3)}; p = ${fmt(global.p, 3)}).`;
 
   return (
     <div className="analytics-tab-content">
+      <section className="analytics-spatial-intro">
+        <SectionHead
+          title="Do building exposure rates cluster along the river?"
+          subtitle="Moran’s I checks whether neighboring reaches have similar building-overlap rates. The graphic below shows both the overall pattern and reach-level results."
+        />
+      </section>
+
+      <section className="analytics-spatial-summary-grid" aria-label="Spatial pattern summary">
+        <article className="analytics-spatial-summary-card">
+          <span>Overall pattern</span>
+          <strong>{globalIsSignificant ? "Pattern detected" : "No clear pattern"}</strong>
+          <p>{globalSummary}</p>
+        </article>
+        <article className="analytics-spatial-summary-card">
+          <span>Local clusters or outliers</span>
+          <strong>{adjusted.length} of {localRows.length}</strong>
+          <p>Reaches with an adjusted q-value of 0.05 or less.</p>
+        </article>
+        <article className="analytics-spatial-summary-card">
+          <span>Reaches in global test</span>
+          <strong>{fmt(global.n)}</strong>
+          <p>Neighboring, assessed reaches included in the test.</p>
+        </article>
+      </section>
+
       <section className="panel analytics-spatial-card">
         <SectionHead
-          title="Global spatial autocorrelation"
-          subtitle="Exploratory Global Moran’s I on building-overlap rates for consecutive river reaches."
+          title="Moran scatterplot"
+          subtitle="Each dot is a reach. Its position compares its building-overlap rate with the average rate of its immediate neighbors."
         />
-        {global.statistic == null ? (
-          <p>There are not enough eligible reaches to calculate the statistic.</p>
-        ) : (
+        {scatterData.length ? (
           <>
-            <div className="analytics-spatial-metrics">
-              <div><span>Moran’s I</span><strong>{fmt(global.statistic, 5)}</strong></div>
-              <div><span>Expected I</span><strong>{fmt(global.expected, 5)}</strong></div>
-              <div><span>Permutation p</span><strong>{fmt(global.p, 4)}</strong></div>
-              <div><span>Eligible reaches</span><strong>{global.n}</strong></div>
-              <div><span>Permutations</span><strong>{fmt(global.permutations)}</strong></div>
+            <div
+              className="analytics-moran-chart"
+              role="img"
+              aria-label="Moran scatterplot. The horizontal axis is each reach's standardized building exposure rate; the vertical axis is the average standardized rate of neighboring reaches. Gray dots are not statistically significant."
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <ScatterChart margin={{ top: 16, right: 20, bottom: 28, left: 18 }}>
+                  <CartesianGrid stroke="var(--fs-line)" />
+                  <XAxis
+                    type="number"
+                    dataKey="standardizedRate"
+                    domain={[-extent, extent]}
+                    name="Reach rate"
+                    tick={{ fontSize: 10 }}
+                    tickFormatter={(value) => Number(value).toFixed(1)}
+                    label={{ value: "Reach building-overlap rate (standardized)", position: "insideBottom", offset: -18, fontSize: 10 }}
+                  />
+                  <YAxis
+                    type="number"
+                    dataKey="spatialLag"
+                    domain={[-extent, extent]}
+                    name="Neighbor average"
+                    tick={{ fontSize: 10 }}
+                    tickFormatter={(value) => Number(value).toFixed(1)}
+                    label={{ value: "Average neighbor rate", angle: -90, position: "insideLeft", fontSize: 10 }}
+                  />
+                  <ReferenceLine x={0} stroke="var(--fs-muted)" strokeDasharray="3 4" />
+                  <ReferenceLine y={0} stroke="var(--fs-muted)" strokeDasharray="3 4" />
+                  {global.statistic != null && (
+                    <ReferenceLine
+                      segment={[
+                        { x: -extent, y: -extent * global.statistic },
+                        { x: extent, y: extent * global.statistic },
+                      ]}
+                      stroke="#d39b2d"
+                      strokeWidth={2}
+                    />
+                  )}
+                  <Tooltip
+                    contentStyle={{ color: "var(--fs-ink)" }}
+                    labelFormatter={(_, payload) => {
+                      const point = payload?.[0]?.payload as MoranScatterPoint | undefined;
+                      return point
+                        ? `${point.reach_id} · ${fmt(point.exposure_pct, 2)}% building exposure`
+                        : "";
+                    }}
+                    formatter={(value, name) => [`${fmt(Number(value), 2)} SD`, name]}
+                  />
+                  <Scatter data={scatterData} dataKey="spatialLag" name="Neighbor average">
+                    {scatterData.map((point) => (
+                      <Cell key={point.reach_id} fill={pointColor(point)} />
+                    ))}
+                  </Scatter>
+                </ScatterChart>
+              </ResponsiveContainer>
             </div>
-            <div className="analytics-spatial-verdict">
-              <strong>Plain-language verdict</strong>
-              <p>
-              {(global.p ?? 1) <= 0.05
-                ? "The test suggests a departure from random reassignment at the 5% level."
-                : "The test found insufficient evidence of a departure from random reassignment at the 5% level."}
-              {" "}Missing reaches break the neighbour chain; the short sequence limits statistical power.
-              </p>
+            <div className="analytics-moran-legend" aria-label="Moran plot legend">
+              <span><i className="is-not-significant" />Not statistically significant</span>
+              <span><i className="is-high-high" />High–high cluster</span>
+              <span><i className="is-low-low" />Low–low cluster</span>
+              <span><i className="is-outlier" />High–low or low–high outlier</span>
+              <span><i className="is-global-slope" />Overall Moran’s I slope</span>
             </div>
+            <p className="analytics-moran-result">
+              {adjusted.length
+                ? `${adjusted.length} reach${adjusted.length === 1 ? "" : "es"} show a statistically significant local pattern after adjustment.`
+                : `No local clusters or outliers were statistically significant after adjustment (${localRows.length} reaches tested).`}
+            </p>
           </>
+        ) : (
+          <p>There are not enough connected reaches with valid building-overlap rates to draw the Moran scatterplot.</p>
         )}
       </section>
+
+      <details className="analytics-spatial-explainer">
+        <summary>How to read Moran’s I and the scatterplot</summary>
+        <div className="analytics-spatial-explainer-grid">
+          <p><strong>Global Moran’s I</strong> summarizes whether nearby reaches tend to have similar rates (positive), different rates (negative), or little overall relationship (near zero). Its dashed-fit line shows the global score.</p>
+          <p><strong>Local Moran’s I</strong> looks for individual clusters and outliers. High–high and low–low dots indicate similar neighboring rates; high–low and low–high dots indicate a reach that differs from its neighbors.</p>
+          <p><strong>Significance</strong> is based on 9,999 random reassignment tests globally. Local results use adjusted q-values to account for testing multiple reaches; only q ≤ 0.05 is highlighted.</p>
+        </div>
+      </details>
+
       <section className="panel analytics-local-card">
         <SectionHead
-          title="Local reach patterns"
-          subtitle="Local labels use adjusted q-values; only q ≤ 0.05 is classified as a cluster or outlier."
+          title="Reach-level statistics"
+          subtitle="Open the table for the exact local statistic, raw p-value, adjusted q-value, and classification."
         />
         <details className="analytics-local-details">
-          <summary>Show local results · {localRows.length} reaches</summary>
+          <summary>Show reach statistics · {localRows.length} reaches</summary>
           <div className="table-scroll">
             <table>
-              <thead><tr><th>Reach</th><th>Building overlap</th><th>Local I</th><th>Local p</th><th>Adjusted q</th><th>Pattern</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Reach</th>
+                  <th>Building overlap</th>
+                  <th>Local Moran’s I</th>
+                  <th>Raw p-value</th>
+                  <th>Adjusted q-value</th>
+                  <th>Pattern</th>
+                </tr>
+              </thead>
               <tbody>
                 {localRows.map((row) => (
                   <tr key={row.reach_id}>
-                    <td><Link to={`/analytics/exposure?reach=${row.reach_id}`}>{row.reach_id}</Link></td>
+                    <td><Link to={`/analytics/exposure?reach=${encodeURIComponent(row.reach_id)}`}>{row.reach_id}</Link></td>
                     <td>{fmt(row.building_exposure_pct, 2)}%</td>
                     <td>{fmt(row.local_i, 4)}</td>
                     <td>{fmt(row.local_p, 4)}</td>
@@ -65,13 +202,13 @@ export default function SpatialPattern() {
               </tbody>
             </table>
           </div>
-          <p>{adjusted.length} local result{adjusted.length === 1 ? "" : "s"} meet q ≤ 0.05 across the reported reach set.</p>
         </details>
       </section>
+
       <Notice>
-        The short river sequence, uneven coverage, and missing reaches limit
-        inference. A non-significant result is not proof of no spatial pattern.
-        <Link to="/analytics/exposure"> View the reach map →</Link>
+        The river sequence is short and has uneven coverage. These are exploratory
+        spatial patterns, not evidence of cause; a non-significant result does not
+        prove there is no pattern.
       </Notice>
     </div>
   );

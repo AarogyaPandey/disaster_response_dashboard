@@ -44,7 +44,13 @@ const defaultFloodEvent = {
   model_metrics:{spatial_cv_pr_auc:.96315},
   building_validation:{footprint_intersected_buildings:1384},
   layers:{footprint:{source:'HOT historical flood extent'}},
-  classes:[{id:1,name:'Very low',color:'#4b94bd',range:'[0,.2)',area_km2:61.66,n_cells:68512}]
+  classes:[
+    {id:1,name:'Very low',color:'#4b94bd',range:'[0,.2)',area_km2:61.66,n_cells:68512},
+    {id:2,name:'Low',color:'#5eaa99',range:'[.2,.4)',area_km2:2.04,n_cells:2264},
+    {id:3,name:'Moderate',color:'#ebc35e',range:'[.4,.6)',area_km2:1.65,n_cells:1834},
+    {id:4,name:'High',color:'#dd8b4f',range:'[.6,.8)',area_km2:1.88,n_cells:2091},
+    {id:5,name:'Very high',color:'#b65356',range:'[.8,1]',area_km2:18.35,n_cells:20392}
+  ]
 };
 const analyticsReport = {
   map:{type:'FeatureCollection',features:['R001','R010'].map((reach_id,index) => ({
@@ -261,6 +267,61 @@ test('default dashboard opens on satellite centered on the historical flood corr
   expect(center.latitude).toBeLessThan(28.5);
 });
 
+test('exposure toggles and building susceptibility colors survive map-style reloads', async ({page}) => {
+  await mockServices(page);
+  await mockDefaultFloodStudy(page);
+  await page.route('**/api/exposure', route => route.fulfill({
+    status:200,contentType:'application/json',body:JSON.stringify(analyticsReport)
+  }));
+  await page.route('**/api/exposure/layers/**', route => route.fulfill({
+    status:200,contentType:'application/geo+json',
+    body:JSON.stringify({type:'FeatureCollection',features:[]})
+  }));
+  await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Layers',exact:true}).click();
+  await expect.poll(()=>hasLayer(page,'ex-reaches')).toBe(true);
+
+  const layerToggles=[
+    ['Reach shading','ex-reaches'],
+    ['UNOSAT coverage boundary','ex-coverage'],
+    ['Observed impact','ex-impact'],
+    ['Main river','ex-river'],
+    ['Road network','ex-roads'],
+    ['Exposed road sections','ex-exposedRoads'],
+    ['Building footprints','ex-buildings']
+  ];
+  for (const [label,layer] of layerToggles) {
+    const toggle=page.getByRole('checkbox',{name:label});
+    await toggle.uncheck();
+    await expect.poll(()=>page.evaluate(id =>
+      window.__floodscopeMap?.getLayoutProperty(id,'visibility'),layer)).toBe('none');
+    await toggle.check();
+    await expect.poll(()=>page.evaluate(id =>
+      window.__floodscopeMap?.getLayoutProperty(id,'visibility'),layer)).toBe('visible');
+  }
+
+  await expect.poll(()=>page.evaluate(() =>
+    window.__floodscopeMap?.getPaintProperty('ex-buildings','fill-color')?.[0]))
+    .toBe('match');
+  const classColorExpression=await page.evaluate(() =>
+    window.__floodscopeMap?.getPaintProperty('ex-buildings','fill-color'));
+  expect(classColorExpression[1]).toEqual(['get','susceptibility_class']);
+  for (const color of ['#4b94bd','#5eaa99','#ebc35e','#dd8b4f','#b65356'])
+    expect(classColorExpression).toContain(color);
+
+  await page.evaluate(() => window.__floodscopeMap?.setStyle({
+    version:8,sources:{},
+    layers:[{id:'exposure-style-reload-test',type:'background',
+      paint:{'background-color':'#26384d'}}]
+  }));
+  await expect.poll(()=>hasLayer(page,'ex-reaches')).toBe(true);
+  await expect.poll(()=>page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-reaches','visibility'))).toBe('visible');
+  await page.getByRole('checkbox',{name:'Reach shading'}).uncheck();
+  await expect.poll(()=>page.evaluate(() =>
+    window.__floodscopeMap?.getLayoutProperty('ex-reaches','visibility'))).toBe('none');
+});
+
 test('retrospective Flood panel displays model tiles, mapped footprint and real output metadata', async ({page}) => {
   await mockServices(page);
   const event = {
@@ -461,41 +522,6 @@ test('terrain predictor remains visible when retrospective event metadata is una
   await expect.poll(()=>hasLayer(page,'fs-flood-predictor'),{timeout:12000}).toBe(true);
   await expect(page.getByRole('link',{name:'Explore model validation'}))
     .toHaveAttribute('href','/analytics');
-});
-
-test('candidate status points are toggleable and inspectable with their provenance caveat', async ({page}) => {
-  await mockServices(page);
-  await mockDefaultFloodStudy(page);
-  await page.route('**/api/exposure/layers/observed-status', route => route.fulfill({
-    status:200,contentType:'application/geo+json',
-    body:JSON.stringify({type:'FeatureCollection',features:[{
-      type:'Feature',
-      geometry:{type:'Point',coordinates:[85.25,27.9]},
-      properties:{id:'candidate-1',status:'Damaged',source_geo:'Polygon',suscepti_1:'High'}
-    }]})
-  }));
-  await page.goto('http://127.0.0.1:5173/?layers=1',{waitUntil:'domcontentloaded'});
-  await expect(page.getByRole('heading',{name:'Layers'})).toBeVisible();
-  const toggle=page.getByRole('checkbox',{name:'Show candidate review points'});
-  await expect(toggle).toBeEnabled();
-  await toggle.check();
-  await expect.poll(() => page.evaluate(() =>
-    window.__floodscopeMap?.getLayoutProperty('fs-candidate-review-points','visibility')))
-    .toBe('visible');
-  const clickPoint=await page.evaluate(() => {
-    const map=window.__floodscopeMap;
-    const projected=map.project([85.25,27.9]);
-    const bounds=map.getCanvas().getBoundingClientRect();
-    return {x:bounds.left+projected.x,y:bounds.top+projected.y};
-  });
-  await page.mouse.click(clickPoint.x,clickPoint.y);
-  await expect(page.getByRole('heading',{name:'Candidate review location'})).toBeVisible();
-  await expect(page.getByText('Source-coded status')).toBeVisible();
-  await expect(page.getByText('Damaged')).toBeVisible();
-  await expect(page.getByText(/not field-verified damage/i)).toBeVisible();
-  const inspectorBounds=await page.getByRole('complementary',{name:'Map feature inspector'}).boundingBox();
-  const filterBounds=await page.getByRole('group',{name:'Geographic filter'}).boundingBox();
-  expect(inspectorBounds.x+inspectorBounds.width).toBeLessThanOrEqual(filterBounds.x);
 });
 
 test('rainfall archive shows UTC daily context and non-attribution caveat', async ({page}) => {

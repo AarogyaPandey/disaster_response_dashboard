@@ -15,11 +15,13 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { Download } from "lucide-react";
 import {
   fetchFloodDiagnostics,
   modelMetricRows,
   type FloodDiagnostics,
 } from "../lib/flood";
+import { downloadCsv } from "../lib/csv";
 
 const metricLabels: Record<string, string> = {
   precision: "Precision",
@@ -109,6 +111,22 @@ export default function FloodResearchInsights() {
                   <option value={id} key={id}>{label}</option>)}
               </select>
             </label>
+            <button
+              type="button"
+              className="button secondary analytics-download-button"
+              disabled={!modelMetrics.length}
+              onClick={() => downloadCsv(
+                `spatial_model_comparison_${metric}.csv`,
+                modelMetrics.map((row) => ({
+                  Model: row.model,
+                  Metric: metricLabels[metric],
+                  Mean: row.mean,
+                  "Standard deviation": row.std,
+                })),
+              )}
+            >
+              <Download size={15} /> Download chart CSV
+            </button>
           </div>
           <div className="fs-research-chart">
             <ResponsiveContainer width="100%" height="100%">
@@ -142,13 +160,35 @@ export default function FloodResearchInsights() {
               { label: "Recall", key: "recall" as const, domain: recallDomain },
             ].map(({ label, key, domain }) => (
               <div className="fs-research-stability-panel" key={key}>
+              <div className="fs-research-stability-heading">
                 <h4>{label}</h4>
+                <button
+                  type="button"
+                  className="button secondary analytics-download-button"
+                  aria-label={`Download ${label} chart data as CSV`}
+                  disabled={!foldRows.length}
+                  onClick={() => downloadCsv(
+                    `no_downstream_${key}_by_fold.csv`,
+                    foldRows.map((row) => ({
+                      Fold: row.fold_label,
+                      [label]: row[key],
+                    })),
+                  )}
+                >
+                  <Download size={15} /> CSV
+                </button>
+              </div>
                 <div className="fs-research-chart">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={foldRows} margin={{ top: 8, right: 12, bottom: 8, left: 0 }}>
                       <CartesianGrid vertical={false} stroke="#849aa533" />
                       <XAxis dataKey="fold_label" tick={{ fontSize: 9 }} />
-                      <YAxis domain={domain} tick={{ fontSize: 9 }} width={35} />
+                      <YAxis
+                        domain={domain}
+                        tick={{ fontSize: 9 }}
+                        tickFormatter={(value) => Number(value).toFixed(2)}
+                        width={48}
+                      />
                       <Tooltip contentStyle={{ color: "#173440" }}
                         formatter={(value) => [Number(value).toFixed(4), label]} />
                       <Line dataKey={key} name={label} stroke="#178481" strokeWidth={2}
@@ -168,6 +208,25 @@ export default function FloodResearchInsights() {
               <h3>Susceptibility-class validation</h3>
               <p>Cell-based observed impact and building footprints intersecting the mapped event.</p>
             </div>
+            <button
+              type="button"
+              className="button secondary analytics-download-button"
+              disabled={!classRows.length}
+              onClick={() => downloadCsv(
+                "susceptibility_class_validation.csv",
+                classRows.map((row) => ({
+                  Class: row.class_label,
+                  "Area (km²)": row.area_km2,
+                  "Mean susceptibility (%)": row.mean_probability_pct,
+                  "Observed affected cells (%)": row.observed_affected_pct,
+                  "Buildings intersecting mapped flood (%)": row.building_flood_intersected_pct,
+                  "Cell sample size": row.n_cells,
+                  "Building validation sample size": row.overlap_sample_count,
+                })),
+              )}
+            >
+              <Download size={15} /> Download chart CSV
+            </button>
           </div>
           <div className="fs-research-chart">
             <ResponsiveContainer width="100%" height="100%">
@@ -206,6 +265,20 @@ export default function FloodResearchInsights() {
               <h3>Terrain feature importance</h3>
               <p>{data.shap.label}</p>
             </div>
+            <button
+              type="button"
+              className="button secondary analytics-download-button"
+              disabled={!shapRows.length}
+              onClick={() => downloadCsv(
+                "terrain_feature_importance.csv",
+                shapRows.map((row) => ({
+                  Feature: row.label,
+                  "Mean absolute SHAP": row.mean_abs_shap,
+                })),
+              )}
+            >
+              <Download size={15} /> Download chart CSV
+            </button>
           </div>
           <div className="fs-research-chart fs-research-chart--tall">
             <ResponsiveContainer width="100%" height="100%">

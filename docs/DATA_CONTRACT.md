@@ -77,9 +77,8 @@ A provisional geospatial source and QA overview is in
 
 The committed `data/building_and_river/river_main_rasuwagadhi_galchhi.shp` is a single valid projected 3D line in EPSG:32645, approximately 81.509 km long. It can generate 17 **draft** chainage reaches, requiring manual review. The `observed_building_status.shp` contains 11,564 3D **points**, not polygon footprints: each has `status`, `source_geo`, susceptibility classifications and a unique ID. It is a research/validation point inventory and cannot directly replace `buildings.geojson` (pre-event polygon source) in the formal R exposure contract. See `docs/PROVIDED_SOURCE_ASSET_AUDIT.md` for counts and source-geometry confounding caution.
 
-The Map workspace may request `/api/exposure/layers/observed-status`, which
-validates the point schema and CRS, converts coordinates to WGS84, and returns
-only records whose source-coded `status` is `Damaged` or `Destroyed`. The
-interface labels these as candidate review locations, not confirmed damage or
-an unbiased field-check list. In particular, `status` is strongly associated
-with `source_geo`; this layer must not be used as verified ground truth.
+The source-coded observed-status points are retained for audit only and are not
+served as candidate review locations in the Map workspace. `status` is strongly
+associated with `source_geo`, so the records are not a reliable damage-review
+sample or verified ground truth. See `docs/PROVIDED_SOURCE_ASSET_AUDIT.md` for
+the recorded counts and confounding analysis.

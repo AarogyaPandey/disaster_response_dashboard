@@ -21,34 +21,7 @@ def test_exposure_requires_outputs_and_preserves_missing(tmp_path, monkeypatch):
     payload = client.get('/api/exposure').json()
     assert payload['map']['features'][0]['properties']['area_ha'] is None
     assert client.get('/api/exposure/layers/unknown').status_code == 404
-
-
-def test_observed_status_layer_returns_only_candidate_points_in_wgs84(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, 'BASE', tmp_path)
-    path = tmp_path / 'data' / 'building_and_river' / 'observed_building_status.shp'
-    path.parent.mkdir(parents=True)
-    gpd.GeoDataFrame(
-        {
-            'id': ['node/1', 'way/2', 'node/3'],
-            'status': ['Standing', 'Damaged', 'Destroyed'],
-            'source_geo': ['Polygon', 'LineString', 'Point'],
-            'suscepti_1': ['Low', 'High', 'Very high'],
-        },
-        geometry=[Point(85.1, 28.2), Point(85.2, 28.3), Point(85.3, 28.4)],
-        crs='EPSG:4326',
-    ).to_file(path)
-
-    response = TestClient(main.app).get('/api/exposure/layers/observed-status')
-
-    assert response.status_code == 200
-    collection = response.json()
-    assert collection['type'] == 'FeatureCollection'
-    assert len(collection['features']) == 2
-    assert {feature['properties']['status'] for feature in collection['features']} == {
-        'Damaged', 'Destroyed'
-    }
-    assert all(feature['geometry']['type'] == 'Point' for feature in collection['features'])
-    assert all(feature['properties']['source_geo'] for feature in collection['features'])
+    assert client.get('/api/exposure/layers/observed-status').status_code == 404
 
 
 def test_river_profile_samples_dem_along_centerline_and_terrain_strip(tmp_path, monkeypatch):

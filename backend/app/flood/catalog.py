@@ -206,6 +206,8 @@ def research_diagnostics() -> dict:
         "no_downstream_spatial_folds": [
             {
                 "fold": int(row["fold"]),
+                "precision": float(row["precision"]),
+                "recall": float(row["recall"]),
                 "pr_auc": float(row["pr_auc"]),
                 "roc_auc": float(row["roc_auc"]),
                 "f1": float(row["f1"]),
